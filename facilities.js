@@ -18,7 +18,6 @@
 ========================================================================== */
 
 export const SCHOOL_FACILITIES = [
-    { id: "security-bank", name: "Security Bank", section: "Security Bank Building", zone: "Courtyard" },
     /* TOP WING (Left to Right) */
     { id: "top-fr-1", name: "F.R.", section: "Facility Room", zone: "Top Wing" },
     { id: "top-fr-2", name: "F.R.", section: "Facility Room", zone: "Top Wing" },

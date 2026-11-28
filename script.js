@@ -159,7 +159,6 @@ export const SCHOOL_FACILITIES = [
     /* ===============================
        COURTYARD (open space between the wings — see school_map.png)
     =============================== */
-    { id: "security-bank", name: "Security Bank", adviser: "School Administration", section: "Security Bank Building", zone: "Courtyard", adviserImage: "" },
     { id: "gym", name: "GYM", adviser: "PE Department", section: "Gymnasium", zone: "Courtyard", adviserImage: "advisor56.png" }
 ];
 
@@ -274,7 +273,7 @@ function buildCampusMap() {
             // clusters (see school_map.png) — positioned via CSS
             // (.courtyard-gym-slot) so it never disturbs the existing
             // wing/cluster layout or orientation.
-            const gymSlot = document.getElementById(facility.id === "security-bank" ? "courtyard-bank-slot" : "courtyard-gym-slot");
+            const gymSlot = document.getElementById("courtyard-gym-slot");
             if (gymSlot) {
                 card.classList.add("room-card-gym");
                 gymSlot.appendChild(card);
@@ -284,7 +283,7 @@ function buildCampusMap() {
 }
 
 function clearBlueprintWings() {
-    const ids = ["wing-top", "wing-left", "wing-right", "wing-bottom", "shs1-tier-1", "shs1-tier-2", "shs2-tier-1", "shs2-tier-2", "courtyard-gym-slot", "courtyard-bank-slot"];
+    const ids = ["wing-top", "wing-left", "wing-right", "wing-bottom", "shs1-tier-1", "shs1-tier-2", "shs2-tier-1", "shs2-tier-2", "courtyard-gym-slot"];
     ids.forEach(id => {
         const element = document.getElementById(id);
         if (element) element.innerHTML = "";
@@ -295,15 +294,6 @@ function createRoomCard(facility) {
     const card = document.createElement("div");
     card.className = "room-card";
     card.dataset.id = facility.id;
-    card.tabIndex = 0;
-    card.setAttribute("role", "button");
-    card.title = displayFacilityName(facility.name);
-    card.addEventListener("keydown", event => {
-        if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            card.click();
-        }
-    });
 
     card.innerHTML = `
         <span class="room-number">${displayFacilityName(facility.name)}</span>
