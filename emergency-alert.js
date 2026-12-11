@@ -28,7 +28,7 @@
        because switchView is exported.
 ========================================================================== */
 
-import { database, SCHOOL_FACILITIES, switchView, displayFacilityName } from "./script.js";
+import { database, incidents, SCHOOL_FACILITIES, switchView, displayFacilityName } from "./script.js";
 import { ref, onValue } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
 
 const classroomsRootRef = ref(database, "classrooms");
@@ -44,6 +44,7 @@ let notificationPermissionAsked = false;
 
 document.addEventListener("DOMContentLoaded", () => {
     setupBannerButton();
+    setupAlarm();
 
     onValue(classroomsRootRef, (snapshot) => {
         classroomsCache = snapshot.val() || {};
@@ -118,7 +119,7 @@ function setupBannerButton() {
 ========================================================================== */
 function announceNewAlert(alert) {
     showToast(alert);
-    playAlertBeep();
+    if (!alarmContext) playAlertBeep();
     maybeShowBrowserNotification(alert);
 }
 
@@ -150,6 +151,101 @@ function showToast(alert) {
 
     stack.appendChild(toast);
     setTimeout(() => toast.remove(), 15000); // auto-dismiss; the persistent banner keeps the state visible regardless
+}
+
+// Loop a buzz and its quiet interval on the audio device's clock so the
+// cadence does not depend on JavaScript timers in a background tab.
+let alarmContext;
+let buzzBuffer;
+let alarmSource;
+
+function createBuzzBuffer(context) {
+    const rate = context.sampleRate;
+    const buffer = context.createBuffer(1, rate, rate);
+    const samples = buffer.getChannelData(0);
+    const duration = 0.42;
+    for (let i = 0; i < duration * rate; i++) {
+        const t = i / rate;
+        const phase = 2 * Math.PI * 320 * t;
+        const fade = Math.min(1, t / 0.012, (duration - t) / 0.025);
+        samples[i] = 0.12 * fade * (Math.sin(phase) + 0.35 * Math.sin(3 * phase));
+    }
+    return buffer;
+}
+
+function stopBuzz() {
+    if (!alarmSource) return;
+    alarmSource.stop();
+    alarmSource.disconnect();
+    alarmSource = null;
+}
+
+function syncBuzz(test = false) {
+    if (alarmContext?.state !== "running") return;
+    const pending = incidents.some(incident => incident.status === "Active" && !incident.helpNotifiedAt);
+    if (alarmSource && alarmSource.loop === pending) return;
+    stopBuzz();
+    if (!pending && !test) return;
+
+    const source = alarmContext.createBufferSource();
+    source.buffer = buzzBuffer;
+    source.loop = pending;
+    source.connect(alarmContext.destination);
+    source.onended = () => {
+        if (source === alarmSource) {
+            source.disconnect();
+            alarmSource = null;
+        }
+    };
+    alarmSource = source;
+    source.start();
+}
+
+function setupAlarm() {
+    const button = document.getElementById("enable-alarm");
+    const shell = document.querySelector(".app-shell");
+    const Context = window.AudioContext || window.webkitAudioContext;
+    if (!Context) {
+        button.textContent = "Alarm audio unavailable";
+        button.disabled = true;
+        return;
+    }
+
+    function updateButton() {
+        button.disabled = alarmContext?.state === "running";
+        button.textContent = button.disabled ? "Alarm sound enabled" : "Enable and test alarm";
+    }
+
+    button.addEventListener("click", async () => {
+        try {
+            if (!alarmContext) {
+                alarmContext = new Context();
+                buzzBuffer = createBuzzBuffer(alarmContext);
+                alarmContext.onstatechange = () => {
+                    updateButton();
+                    syncBuzz();
+                };
+            }
+            await alarmContext.resume();
+            updateButton();
+            syncBuzz(true);
+        } catch {
+            button.disabled = false;
+            button.textContent = "Retry enabling alarm";
+        }
+    });
+    window.addEventListener("rp:incidents-updated", () => syncBuzz());
+
+    // Disarm the monitoring session when the sign-in gate returns.
+    new MutationObserver(() => {
+        if (!shell.classList.contains("hidden") || !alarmContext) return;
+        stopBuzz();
+        alarmContext.onstatechange = null;
+        alarmContext.close();
+        alarmContext = null;
+        buzzBuffer = null;
+        updateButton();
+    }).observe(shell, { attributes: true, attributeFilter: ["class"] });
 }
 
 /* Short two-tone beep via Web Audio — no external audio file needed.
