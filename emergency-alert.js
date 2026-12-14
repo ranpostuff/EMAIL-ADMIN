@@ -1,33 +1,5 @@
-/* ==========================================================================
-   RESCUEPRIORITY — SITE-WIDE EMERGENCY ALERT
-   --------------------------------------------------------------------------
-   Additive module, read-only. Turns the whole admin app into an unmissable
-   alert state the moment any classroom emergency goes active — no matter
-   which sidebar view (Dashboard, Students, Analytics, Violations, ...) the
-   admin currently has open — because the overlay it controls
-   (#emergency-alert-overlay, #emergency-toast-stack) lives outside every
-   .app-view in index.html, as a direct <body> child.
-
-   Source of truth (already exists elsewhere in the app; this module just
-   adds its own read-only listener rather than importing a live binding,
-   matching the reliability reasoning already used by insights.js and
-   students.js's own incidents/ listener):
-     classrooms/{facilityId}.emergency  -> boolean (the same flag that
-                                            drives the pulsing room cards
-                                            and the Command Center KPIs)
-
-   What it does when the active set is non-empty:
-     - Keeps a pulsing red border + a persistent top banner visible on every
-       page (CSS in emergency-alert.css) for as long as anything is active.
-     - Pops a dismissible toast (+ a short beep, + a browser Notification if
-       the tab isn't focused and permission was granted) for each NEWLY
-       started emergency, so re-renders of already-known emergencies don't
-       spam repeat toasts.
-     - Clicking the banner or a toast's "View" button jumps to the Campus
-       Map view via script.js's switchView(), which this module can call
-       because switchView is exported.
-========================================================================== */
-
+// The room flags drive the banner and toasts. Incident records drive the
+// audio independently, including simultaneous reports for the same room.
 import { database, acknowledgedSirens, incidents, SCHOOL_FACILITIES, switchView, displayFacilityName } from "./script.js";
 import { ref, onValue } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
 
@@ -39,8 +11,6 @@ let classroomsCache = {}; // facilityId -> { emergency, activeIncidentKey }
 // kept across renders so re-firing onValue snapshots (which happen on
 // every unrelated field change too) don't create duplicate toasts.
 let knownActiveIds = new Set();
-
-
 
 document.addEventListener("DOMContentLoaded", () => {
     setupBannerButton();
@@ -75,9 +45,9 @@ function recomputeAlertState() {
     const activeIds = new Set(alerts.map((a) => `${a.type}:${a.facilityId}`));
 
     // Anything in activeIds that wasn't in knownActiveIds a moment ago is a
-    // brand-new emergency -> gets its own toast (+ sound + notification).
+    // brand-new emergency -> gets its own toast.
     const newAlerts = alerts.filter((a) => !knownActiveIds.has(`${a.type}:${a.facilityId}`));
-    newAlerts.forEach((alert) => announceNewAlert(alert));
+    newAlerts.forEach(showToast);
 
     knownActiveIds = activeIds;
 
@@ -114,15 +84,6 @@ function setupBannerButton() {
     if (btn) btn.addEventListener("click", () => switchView("campus-map-view"));
 }
 
-/* ==========================================================================
-   NEW-ALERT ANNOUNCEMENT — toast + sound + optional OS notification
-========================================================================== */
-function announceNewAlert(alert) {
-    showToast(alert);
-    if (!alarmContext) playAlertBeep();
-
-}
-
 function showToast(alert) {
     const stack = document.getElementById("emergency-toast-stack");
     if (!stack) return;
@@ -153,148 +114,156 @@ function showToast(alert) {
     setTimeout(() => toast.remove(), 15000); // auto-dismiss; the persistent banner keeps the state visible regardless
 }
 
-// Loop a buzz and its quiet interval on the audio device's clock so the
-// cadence does not depend on JavaScript timers in a background tab.
-let alarmContext;
-let buzzBuffer;
-let alarmSource;
-
-function createBuzzBuffer(context) {
+// Synthesize one seamless second. The phase advances by exactly 1,000
+// cycles with two full pitch sweeps. No silent samples between sweeps.
+function createSirenBuffer(context) {
     const rate = context.sampleRate;
     const buffer = context.createBuffer(1, rate, rate);
     const samples = buffer.getChannelData(0);
-    const duration = 0.42;
-    for (let i = 0; i < duration * rate; i++) {
+    for (let i = 0; i < rate; i++) {
         const t = i / rate;
-        const phase = 2 * Math.PI * 320 * t;
-        const fade = Math.min(1, t / 0.012, (duration - t) / 0.025);
-        samples[i] = 0.12 * fade * (Math.sin(phase) + 0.35 * Math.sin(3 * phase));
+        const phase = 2 * Math.PI * 1000 * t - 120 * Math.sin(4 * Math.PI * t);
+        samples[i] = 0.72 * Math.sin(phase) + 0.20 * Math.sin(3 * phase);
     }
     return buffer;
 }
 
-function stopBuzz() {
-    if (!alarmSource) return;
-    alarmSource.stop();
-    alarmSource.disconnect();
-    alarmSource = null;
-}
-
-function syncBuzz(test = false) {
-    const pending = incidents.some(i => i.status === "Active" && !acknowledgedSirens.has(i.key));
-    const silence = document.getElementById("silence-all");
-    silence.hidden = !pending || !alarmContext;
-    if (alarmContext?.state !== "running") return;
-    if (alarmSource && alarmSource.loop === pending) return;
-    stopBuzz();
-    if (!pending && !test) return;
-
-    const source = alarmContext.createBufferSource();
-    source.buffer = buzzBuffer;
-    source.loop = pending;
-    source.connect(alarmContext.destination);
-    source.onended = () => {
-        if (source === alarmSource) {
-            source.disconnect();
-            alarmSource = null;
-        }
-    };
-    alarmSource = source;
-    source.start();
+function pendingSirens() {
+    return incidents.filter(incident => incident.status === "Active" &&
+        !incident.helpNotifiedAt && !acknowledgedSirens.has(incident.key));
 }
 
 function setupAlarm() {
-    const button = document.getElementById("enable-alarm");
     const shell = document.querySelector(".app-shell");
+    const button = document.getElementById("enable-alarm");
+    const acknowledge = document.getElementById("silence-all");
     const Context = window.AudioContext || window.webkitAudioContext;
-    if (!Context) {
-        button.textContent = "Alarm audio unavailable";
-        button.disabled = true;
-        return;
+    const signedIn = () => !shell.classList.contains("hidden");
+
+    // Show audio readiness on every view, even when the sidebar is closed.
+    const status = document.createElement("button");
+    status.type = "button";
+    status.id = "siren-status";
+    status.style.cssText = "font-family:inherit; font-size:13px; font-weight:600; padding:6px 10px; margin-top:5px; border-radius:7px; border:1px solid currentColor; background:transparent";
+    document.querySelector(".topbar-greeting").append(status);
+    const hint = document.querySelector("#push-notif-status + p");
+    if (hint) hint.textContent = "For push alerts on iOS 16.4 or later, use Safari → Share → Add to Home Screen and open that icon. Enable notification sounds in iPhone Settings. Continuous sirens require an open dashboard with audio enabled. Check the siren status under your name.";
+
+    let context = null;
+    let buffer = null;
+    let source = null;
+    let testing = false;
+
+    function stop() {
+        if (!source) return;
+        source.stop();
+        source.disconnect();
+        source = null;
     }
 
-    function updateButton() {
-        button.disabled = alarmContext?.state === "running";
-        button.textContent = button.disabled ? "Alarm sound enabled" : "Enable and test alarm";
+    function sync() {
+        const pending = signedIn() ? pendingSirens() : [];
+        // A real report takes over a local sound check, even if the browser
+        // temporarily suspends audio. Ending the report must end the test too.
+        if (pending.length || !signedIn()) testing = false;
+        const needed = pending.length > 0 || testing;
+        const ready = context?.state === "running";
+        if (!needed) stop();
+        if (needed && ready && !source) {
+            buffer ??= createSirenBuffer(context);
+            source = context.createBufferSource();
+            source.buffer = buffer;
+            source.loop = true;
+            source.connect(context.destination);
+            source.start();
+        }
+
+        acknowledge.hidden = !needed;
+        acknowledge.textContent = testing ? "Stop siren test" :
+            pending.length === 1 ? "Acknowledge siren on this device" :
+                `Acknowledge all ${pending.length} sirens on this device`;
+        const label = !Context ? "Siren unavailable" :
+            !ready ? "Tap to enable siren" :
+            testing ? "Stop siren test" :
+            needed ? "Siren active" : "Siren ready";
+        status.textContent = label;
+        status.style.color = !ready || needed ? "var(--text-primary)" : "var(--status-safe, #54cf9c)";
+        status.disabled = !Context || (ready && !testing);
+        status.style.cursor = status.disabled ? "default" : "pointer";
+        button.disabled = !Context || pending.length > 0 && ready;
+        button.textContent = !Context || needed ? label : "Test siren locally";
     }
 
-    button.addEventListener("click", async () => {
+    function enable() {
+        if (!Context || context?.state === "running") return;
         try {
-            if (!alarmContext) {
-                alarmContext = new Context();
-                buzzBuffer = createBuzzBuffer(alarmContext);
-                alarmContext.onstatechange = () => {
-                    updateButton();
-                    syncBuzz();
-                };
+            if (!context || context.state === "closed") {
+                stop();
+                buffer = null;
+                context = new Context();
+                context.onstatechange = sync;
             }
-            await alarmContext.resume();
-            updateButton();
-            syncBuzz(true);
-        } catch {
-            button.disabled = false;
-            button.textContent = "Retry enabling alarm";
+            // Call resume directly within the input event for Safari. A
+            // blocked resume can stay pending until the next user gesture.
+            context.resume().then(sync, sync);
+        } catch (error) {
+            console.warn("Siren audio could not start", error);
         }
+        sync();
+    }
+
+    // Unlock during sign-in, or on the first interaction of a restored
+    // session. The alarm never plays behind the sign-in screen.
+    function unlock(event) {
+        if (event.isTrusted && (signedIn() || event.target.closest?.("#auth-login-form"))) enable();
+    }
+    document.addEventListener("click", unlock, true);
+    document.addEventListener("keydown", unlock, true);
+    document.addEventListener("touchend", unlock, {capture: true, passive: true});
+
+    status.addEventListener("click", () => {
+        if (testing) testing = false;
+        enable();
+        sync();
     });
-    document.getElementById("silence-all").addEventListener("click", () => {
-        for (const incident of incidents) {
-            if (incident.status === "Active") acknowledgedSirens.add(incident.key);
-        }
+    button.addEventListener("click", () => {
+        enable();
+        testing = !testing && !pendingSirens().length && context?.state === "running";
+        sync();
+    });
+    acknowledge.addEventListener("click", () => {
+        testing = false;
+        for (const incident of pendingSirens()) acknowledgedSirens.add(incident.key);
         const room = document.getElementById("btn-acknowledge");
         if (room && acknowledgedSirens.has(room.dataset.key)) {
             room.disabled = true;
             room.textContent = "Siren Acknowledged";
         }
-        syncBuzz();
+        sync();
     });
-    window.addEventListener("rp:siren-change", () => syncBuzz());
-    document.addEventListener("visibilitychange", () => {
-        if (!document.hidden && alarmContext) {
-            alarmContext.resume().then(() => syncBuzz()).catch(updateButton);
-        }
-    });
-    window.addEventListener("rp:incidents-updated", () => syncBuzz());
+    window.addEventListener("rp:siren-change", sync);
+    window.addEventListener("rp:incidents-updated", sync);
 
-    // Disarm the monitoring session when the sign-in gate returns.
-    new MutationObserver(() => {
-        if (!shell.classList.contains("hidden")) return;
-        acknowledgedSirens.clear();
-        document.getElementById("silence-all").hidden = true;
-        if (!alarmContext) return;
-        stopBuzz();
-        alarmContext.onstatechange = null;
-        alarmContext.close();
-        alarmContext = null;
-        buzzBuffer = null;
-        updateButton();
-    }).observe(shell, { attributes: true, attributeFilter: ["class"] });
-}
-
-/* Short two-tone beep via Web Audio — no external audio file needed.
-   Browsers block audio before any user gesture on the page; that's fine,
-   this silently no-ops in that case rather than throwing. */
-function playAlertBeep() {
-    try {
-        const Ctx = window.AudioContext || window.webkitAudioContext;
-        if (!Ctx) return;
-        const ctx = new Ctx();
-        [880, 660].forEach((freq, i) => {
-            const osc = ctx.createOscillator();
-            const gain = ctx.createGain();
-            osc.type = "square";
-            osc.frequency.value = freq;
-            gain.gain.value = 0.06;
-            osc.connect(gain);
-            gain.connect(ctx.destination);
-            const start = ctx.currentTime + i * 0.18;
-            osc.start(start);
-            osc.stop(start + 0.16);
-        });
-        setTimeout(() => ctx.close(), 800);
-    } catch (error) {
-        // Autoplay restrictions or no Web Audio support — the visual alert
-        // still covers it, so this is safe to ignore.
+    function restore() {
+        if (signedIn() && !document.hidden) enable();
+        sync();
     }
+    document.addEventListener("visibilitychange", restore);
+    window.addEventListener("pageshow", restore);
+    new MutationObserver(() => {
+        if (!signedIn()) {
+            acknowledgedSirens.clear();
+            stop();
+            if (context) {
+                context.onstatechange = null;
+                context.close().catch(() => {});
+                context = null;
+                buffer = null;
+            }
+        }
+        restore();
+    }).observe(shell, { attributes: true, attributeFilter: ["class"] });
+    restore();
 }
 
 function escapeHtml(value) {
