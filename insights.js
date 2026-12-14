@@ -20,7 +20,8 @@
 ========================================================================== */
 
 import { database, SCHOOL_FACILITIES, isClassroomFacility, displayFacilityName } from "./script.js";
-import { sectionsState, computeSectionStats } from "./students.js";
+import { sectionsState, studentsState } from "./students.js";
+import { violationsState } from "./violations.js";
 import { ref, onValue } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
 
 const incidentsRootRef = ref(database, "incidents");
@@ -44,11 +45,14 @@ function setupIncidentsListener() {
         (snapshot) => {
             const data = snapshot.val() || {};
             incidents = Object.keys(data).map(key => ({ key, ...data[key] }));
-            refreshAnalytics();
+            liveState = "Live data · Firebase";
+            if (!filePreview) refreshAnalytics();
             buildOrUpdateHomeCharts();
             buildOrUpdateCommandCenterCharts();
         },
         (error) => {
+            liveState = "Firebase unavailable · Open a JSON file to preview it";
+            if (!filePreview) refreshAnalytics();
             console.error("[analytics listener] Firebase read failed:", error.code, error.message);
         }
     );
@@ -64,7 +68,7 @@ function setupIncidentsListener() {
    students.js) instead of keeping a second copy of the data. */
 function setupSectionRiskRefreshTriggers() {
     ["sections", "students", "violations"].forEach((path) => {
-        onValue(ref(database, path), () => refreshAnalytics());
+        onValue(ref(database, path), () => queueMicrotask(() => { if (!filePreview) refreshAnalytics(); }));
     });
 }
 
@@ -94,13 +98,6 @@ let ccActivityPeriod = "daily";
 // trailing window ending today. Lets the < / > controls scroll back to
 // earlier dates instead of the chart being stuck on a fixed cutoff.
 let ccActivityOffset = 0;
-
-// When null, Daily/Weekly charts use their normal "trailing window ending
-// today" behavior (unchanged). When set to a Date (first-of-month), Daily
-// shows every day of that calendar month and Weekly shows the weeks that
-// fall inside it, so the month navigator can jump to any past month —
-// e.g. July — instead of only ever seeing the last 14 days.
-let selectedMonthAnchor = null;
 
 /* ==========================================================================
    THEME COLORS (read from the existing CSS variables in style.css so this
@@ -187,8 +184,8 @@ function computeKpis(validIncidents) {
         if (avgMinutes < 60) {
             avgResolutionLabel = `${avgMinutes.toFixed(1)} min`;
         } else {
-            const hours = Math.floor(avgMinutes / 60);
-            const mins = Math.round(avgMinutes % 60);
+            const hours = Math.floor(Math.round(avgMinutes) / 60);
+            const mins = Math.round(avgMinutes) % 60;
             avgResolutionLabel = `${hours}h ${mins}m`;
         }
     }
@@ -216,110 +213,68 @@ function setText(id, value) {
    (Independent from the Command Center's buildActivitySeries below, which
    intentionally uses its own shorter window — see the comment there.)
 ========================================================================== */
+// Only Analytics may read the preview. The map, alarms, incident log and
+// Command Center always read the original Firebase listener's incidents.
+const DAY = 86400000;
+const PH = 8 * 3600000;
+const asDay = ts => new Date(Number(ts) + PH).toISOString().slice(0,10);
+const midnight = date => Date.parse(date + "T00:00:00Z");
+const iso = ms => new Date(ms).toISOString().slice(0,10);
+const monthStart = (key, offset = 0) => Date.UTC(+key.slice(0,4), +key.slice(5,7)-1+offset, 1);
+const phLabel = (key, opts) => new Date(midnight(key)).toLocaleDateString("en-US", {...opts, timeZone:"UTC"});
+const fullDate = key => phLabel(key, {day:"numeric", month:"short",year:"numeric"});
+const monthName = key => phLabel(key+"-01", {month:"long", year:"numeric"});
+const byId = id => document.getElementById(id);
+let filePreview = null, selectedRange = null, chartRange, fileRequest = 0;
+let liveState = "Connecting to Firebase…";
+
+function inRange(ts) {
+    return !selectedRange || (Number(ts) >= midnight(selectedRange.from)-PH &&
+        Number(ts) < midnight(selectedRange.to)+DAY-PH);
+}
+
+function analyticsRows() {
+    const source = filePreview ? filePreview.rows : getValidIncidents().filter(r=>Number(r.timestamp)>=Date.UTC(2000,0,1)-PH && Number(r.timestamp)<Date.UTC(2100,0,1)-PH);
+    const rows = selectedRange ? source.filter(r => inRange(r.timestamp)) : source;
+    let first = Infinity, last = -Infinity;
+    const months = new Set();
+    for (const row of source) {
+        const t = Number(row.timestamp);
+        first = Math.min(first,t);
+        last = Math.max(last,t);
+        months.add(asDay(t).slice(0,7));
+    }
+    const today = asDay(Date.now());
+    chartRange = selectedRange || (source.length ? {from:asDay(first), to:asDay(last)} : {from:today,to:today});
+    if (!filePreview) months.add(today.slice(0,7));
+    // Keep long histories readable even with sparse or widely separated dates.
+    const span = midnight(chartRange.to) - midnight(chartRange.from);
+    if ((span > 730*DAY && currentPeriod === "daily") || (span > 3650*DAY && currentPeriod === "weekly")) currentPeriod = "monthly";
+    renderTools(rows, months, span);
+    return rows;
+}
+
+// Calendar arithmetic uses UTC on shifted Manila dates. Weekly buckets start
+// on Sunday. Partial weeks never include records outside the selected range.
 function buildAnalyticsPeriodBuckets(period) {
-    const now = new Date();
-
-    function dayKey(d) {
-        return d.toLocaleDateString("en-CA", { timeZone: "Asia/Manila" }); // YYYY-MM-DD, sortable
+    const start = midnight(chartRange.from), end = midnight(chartRange.to);
+    function bucket(d) {
+        if (period === "monthly") return monthStart(iso(d));
+        if (period === "weekly") return d - new Date(d).getUTCDay()*DAY;
+        return d;
     }
-    function dayLabel(d) {
-        return d.toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "Asia/Manila" });
+    const keys = [], labels = [];
+    const format = new Intl.DateTimeFormat("en-US", {timeZone:"UTC",month:"short",
+        ...(period === "monthly" ? {year:"numeric"} : {day:"numeric", ...(end-start>365*DAY ? {year:"2-digit"} : {})})});
+    for (let d = bucket(start); d <= end;) {
+        keys.push(d);
+        const next = period === "monthly" ? monthStart(iso(d),1) : d + (period==="weekly" ? 7 : 1)*DAY;
+        let label = format.format(Math.max(d,start));
+        if (period==="weekly" && Math.max(start,d)<Math.min(end,next-DAY)) label += " – "+format.format(Math.min(end,next-DAY));
+        labels.push(label);
+        d = next;
     }
-    function weekLabel(d) {
-        return `Wk of ${d.toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "Asia/Manila" })}`;
-    }
-    function monthKey(d) {
-        return d.toLocaleDateString("en-CA", { year: "numeric", month: "2-digit", timeZone: "Asia/Manila" }).slice(0, 7);
-    }
-    function monthLabel(d) {
-        return d.toLocaleDateString("en-PH", { month: "short", year: "numeric", timeZone: "Asia/Manila" });
-    }
-
-    if (period === "monthly") {
-        const keys = [];
-        const labels = [];
-        for (let i = 11; i >= 0; i--) {
-            const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-            keys.push(monthKey(d));
-            labels.push(monthLabel(d));
-        }
-        return { keys, labels, bucketKeyForTimestamp: (ts) => monthKey(new Date(ts)) };
-    }
-
-    if (period === "weekly") {
-        const msPerWeek = 7 * 24 * 60 * 60 * 1000;
-
-        if (selectedMonthAnchor) {
-            // Every week that touches the selected calendar month, from the
-            // Sunday on/before day 1 through the Sunday on/before the last day.
-            const monthStart = new Date(selectedMonthAnchor.getFullYear(), selectedMonthAnchor.getMonth(), 1);
-            const monthEnd = new Date(selectedMonthAnchor.getFullYear(), selectedMonthAnchor.getMonth() + 1, 0);
-            const firstWeekStart = new Date(monthStart);
-            firstWeekStart.setDate(firstWeekStart.getDate() - firstWeekStart.getDay());
-
-            const keys = [];
-            for (let t = firstWeekStart.getTime(); t <= monthEnd.getTime(); t += msPerWeek) {
-                keys.push(t);
-            }
-            const labels = keys.map(k => weekLabel(new Date(k)));
-            return {
-                keys,
-                labels,
-                bucketKeyForTimestamp: (ts) => {
-                    for (let i = keys.length - 1; i >= 0; i--) {
-                        if (ts >= keys[i]) return keys[i];
-                    }
-                    return keys[0];
-                }
-            };
-        }
-
-        const startOfThisWeek = new Date(now);
-        startOfThisWeek.setHours(0, 0, 0, 0);
-        startOfThisWeek.setDate(startOfThisWeek.getDate() - startOfThisWeek.getDay());
-
-        const keys = [];
-        for (let i = 7; i >= 0; i--) {
-            keys.push(startOfThisWeek.getTime() - i * msPerWeek);
-        }
-        const labels = keys.map(k => weekLabel(new Date(k)));
-        return {
-            keys,
-            labels,
-            bucketKeyForTimestamp: (ts) => {
-                for (let i = keys.length - 1; i >= 0; i--) {
-                    if (ts >= keys[i]) return keys[i];
-                }
-                return keys[0];
-            }
-        };
-    }
-
-    if (selectedMonthAnchor) {
-        // daily — every day of the selected calendar month
-        const year = selectedMonthAnchor.getFullYear();
-        const month = selectedMonthAnchor.getMonth();
-        const daysInMonth = new Date(year, month + 1, 0).getDate();
-        const keys = [];
-        const labels = [];
-        for (let day = 1; day <= daysInMonth; day++) {
-            const d = new Date(year, month, day);
-            keys.push(dayKey(d));
-            labels.push(dayLabel(d));
-        }
-        return { keys, labels, bucketKeyForTimestamp: (ts) => dayKey(new Date(ts)) };
-    }
-
-    // daily — last 14 days
-    const keys = [];
-    const labels = [];
-    for (let i = 13; i >= 0; i--) {
-        const d = new Date(now);
-        d.setDate(d.getDate() - i);
-        keys.push(dayKey(d));
-        labels.push(dayLabel(d));
-    }
-    return { keys, labels, bucketKeyForTimestamp: (ts) => dayKey(new Date(ts)) };
+    return {keys, labels, bucketKeyForTimestamp: ts => bucket(midnight(asDay(ts)))};
 }
 
 /* ==========================================================================
@@ -424,9 +379,7 @@ function buildTimeOfDaySeries(validIncidents) {
     const counts = new Array(TIME_OF_DAY_PERIODS.length).fill(0);
 
     validIncidents.forEach(inc => {
-        const d = new Date(Number(inc.timestamp));
-        const hourStr = d.toLocaleString("en-US", { hour: "2-digit", hour12: false, timeZone: "Asia/Manila" });
-        const hour = parseInt(hourStr, 10) % 24;
+        const hour = new Date(Number(inc.timestamp) + PH).getUTCHours();
         const index = TIME_OF_DAY_PERIODS.findIndex(p => p.start <= p.end
             ? (hour >= p.start && hour <= p.end)
             : (hour >= p.start || hour <= p.end));
@@ -493,11 +446,19 @@ function buildStatusSeries(validIncidents) {
    disagrees with that sort. Sections with zero of both are left off rather
    than padding the chart with rows that carry no signal.
 ========================================================================== */
-function buildSectionRiskSeries(limit = 8) {
-    const rows = Object.entries(sectionsState).map(([id, section]) => ({
-        label: (section && section.name) || "Unnamed",
-        ...computeSectionStats(id)
-    }));
+function buildSectionRiskSeries(validIncidents, limit = 8) {
+    if (filePreview) return {labels:[], incidentData:[], violationData:[], hasData:false};
+    const rows = Object.entries(sectionsState).map(([id, section]) => {
+        const room = SCHOOL_FACILITIES.find(f => f.id === section?.facilityId)?.name;
+        const ids = new Set(Object.keys(studentsState).filter(k => studentsState[k]?.sectionId === id));
+        const incidentCount = validIncidents.filter(inc =>
+            ids.has(inc.studentId) || (room && inc.roomWide && inc.classroom === room)).length;
+        let violationCount = 0;
+        for (const student of ids) {
+            violationCount += (violationsState[student] || []).filter(v => inRange(v.timestamp)).length;
+        }
+        return {label:section?.name || "Unnamed", incidentCount, violationCount};
+    });
 
     const sorted = rows
         .filter((r) => r.incidentCount > 0 || r.violationCount > 0)
@@ -527,7 +488,7 @@ function toggleEmptyNote(id, isEmpty) {
    — this keeps Firebase-driven re-renders cheap and avoids flicker.
 ========================================================================== */
 function buildOrUpdateCharts() {
-    const validIncidents = getValidIncidents();
+    const validIncidents = analyticsRows();
 
     // KPIs never depend on Chart.js — render them first, unconditionally,
     // so a blocked/failed CDN never blanks out the numbers.
@@ -546,11 +507,11 @@ function buildOrUpdateCharts() {
     const topClassrooms = buildTopClassroomsSeries(validIncidents);
     const resolution = buildResolutionDistribution(validIncidents);
     const timeOfDay = buildTimeOfDaySeries(validIncidents);
-    const sectionRisk = buildSectionRiskSeries();
+    const sectionRisk = buildSectionRiskSeries(validIncidents);
 
     toggleEmptyNote("chart-volume-empty", validIncidents.length === 0);
     toggleEmptyNote("chart-active-resolved-empty", validIncidents.length === 0);
-    toggleEmptyNote("chart-classroom-empty", validIncidents.length === 0);
+    toggleEmptyNote("chart-classroom-empty", !topClassrooms.data.length);
     toggleEmptyNote("chart-resolution-empty", !resolution.hasData);
     toggleEmptyNote("chart-timeofday-empty", validIncidents.length === 0);
     toggleEmptyNote("chart-section-risk-empty", !sectionRisk.hasData);
@@ -581,7 +542,7 @@ function buildOrUpdateCharts() {
                     borderWidth: 2,
                     fill: true,
                     tension: 0.24,
-                    pointRadius: 0,
+                    pointRadius: ctx => ctx.dataset.data.length <= 2 ? 4 : 0,
                     pointHoverRadius: 5,
                     pointHoverBackgroundColor: palette.pink,
                     pointHoverBorderColor: palette.bgCard,
@@ -1070,8 +1031,30 @@ function trendAreaOptions(palette) {
    Command Center's trendAreaOptions (same tooltip idea, different look)
    since the two charts serve different visual roles.
 ========================================================================== */
+// Open the clicked bucket, respecting clipped first/last weeks and months.
+function inspectBucket(event, points) {
+    if (!points.length) return;
+    const period = currentPeriod;
+    const start = buildAnalyticsPeriodBuckets(period).keys[points[0].index];
+    if (!Number.isFinite(start)) return;
+    const end = period === "monthly" ? monthStart(iso(start),1)-DAY :
+        start + (period === "weekly" ? 6 : 0)*DAY;
+    const from = iso(Math.max(start,midnight(chartRange.from)));
+    const to = iso(Math.min(end,midnight(chartRange.to)));
+    currentPeriod = "daily";
+    setRange({from,to});
+    if (filePreview && from === to) {
+        const list = byId("rp-list");
+        list.open = true;
+        list.scrollIntoView({block:"nearest"});
+    } else {
+        byId("rp-tools").scrollIntoView({block:"nearest"});
+    }
+}
+
 function volumeAreaOptions(palette) {
     return {
+        onClick: inspectBucket,
         responsive: true,
         maintainAspectRatio: false,
         interaction: { mode: "index", intersect: false },
@@ -1272,90 +1255,225 @@ function isAnalyticsViewVisible() {
 
 function refreshAnalytics() {
     if (!chartsBuilt && !isAnalyticsViewVisible()) {
-        renderKpis(computeKpis(getValidIncidents()));
+        renderKpis(computeKpis(analyticsRows()));
         return;
     }
     buildOrUpdateCharts();
 }
 
-function setupPeriodControl() {
-    const select = document.getElementById("analytics-period-select");
-    if (!select) return;
+const filterCSS = `
+#analytics-view .rp-tools,#analytics-view .rp-list{grid-column:1/-1;min-width:0;border:1px solid var(--border-color);border-radius:10px;background:var(--bg-panel);color:var(--text-primary);font-size:13px}
+#analytics-view .rp-tools{padding:14px;display:grid;gap:12px}
+#analytics-view .rp-source,#analytics-view .rp-range,#analytics-view .rp-presets{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+#analytics-view .rp-source{border-bottom:1px solid var(--border-color);padding-bottom:12px;gap:12px}
+#rp-source-label{flex:1 1 205px;overflow-wrap:anywhere;font-weight:650}
+#analytics-view .rp-tools :is(button,input,select){font:inherit;font-weight:550;border-radius:7px;padding:8px 11px;min-height:38px;border:1px solid #70485f;background:#321e2e;color:#fff7fd;min-width:0;color-scheme:dark;box-sizing:border-box;line-height:1.35}
+#analytics-view .rp-tools :is(button,select){cursor:pointer}
+#analytics-view .rp-tools button:hover,#analytics-view .rp-tools button[aria-pressed=true]{background:#8f1d5d;border-color:#ea7bb1}
+#analytics-view .rp-tools #rp-open{border:1px dashed #da8db7;color:#ffcae4}
+#analytics-view .rp-tools.rp-drag{outline:3px solid #f49aca;background:#432338}
+#analytics-view .rp-tools label{display:grid;gap:5px;min-width:0;flex:1 1 134px;font-size:12px;color:#decbd6}
+#analytics-view .rp-tools label :is(input,select){width:100%;font-size:14px}
+#analytics-view .rp-range{align-items:flex-end}
+#analytics-view .rp-tools [hidden],#analytics-view .rp-list[hidden],#analytics-view.rp-file .analytics-chart-card-risk,#analytics-view.rp-restricted :is(.ai-ask-chart-btn,#ai-widget-fab,#ai-widget-panel){display:none!important}
+#analytics-view.rp-file>.analytics-chart-card-status{grid-column:1/-1}
+#rp-caption{color:#e1cbd8;font-size:12px;line-height:1.5;margin-left:auto}
+#rp-message{color:#ffbdb8;font-weight:600}
+#rp-message:empty{display:none}
+#analytics-view .rp-list summary{cursor:pointer;padding:14px;font-weight:650}
+.rp-scroll{overflow:auto;max-height:360px}
+#analytics-view .rp-list table{width:100%;font-size:13px;white-space:nowrap;border-collapse:separate;border-spacing:0}
+#analytics-view .rp-list :is(td,th){text-align:left;padding:10px 14px;border-top:1px solid var(--border-color)}
+#analytics-view .rp-list th{position:sticky;top:0;background:#352131}
+#analytics-view .analytics-kpi-card{min-width:0}
+@media(max-width:660px){
+#analytics-view .rp-range{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+#analytics-view .rp-tools{padding:10px}
+#analytics-view .rp-tools label :is(input,select){font-size:13px;padding:6px 3px}
+#analytics-view .rp-tools button{flex:auto}
+#analytics-view .analytics-kpi-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#analytics-view .analytics-kpi-card{padding:12px;min-height:86px}
+#analytics-view .analytics-kpi-value{font-size:1.25rem;overflow-wrap:anywhere}
+#analytics-view .analytics-chart-header-actions:empty{display:none}
+#rp-caption{margin:0;width:100%}
+}
+`;
 
-    select.value = currentPeriod;
-    select.addEventListener("change", () => {
-        currentPeriod = select.value;
-        refreshMonthNavUI();
-        buildOrUpdateCharts();
-    });
+function readPreview(raw, name) {
+    const value = JSON.parse(raw.replace(/^\uFEFF/,""));
+    const records = value?.incidents ?? value;
+    if (!records || typeof records !== "object") throw Error("Choose incident JSON.");
+    const rows = Object.values(records);
+    if (!rows.length || rows.length>20000) throw Error("Choose a file with 1 to 20,000 incidents.");
+    // Reject partial imports rather than silently changing the totals.
+    if (!rows.every(r => r && Number.isSafeInteger(r.timestamp) &&
+        r.timestamp >= Date.UTC(2000,0,1)-PH && r.timestamp < Date.UTC(2100,0,1)-PH &&
+        ["Active","Resolved"].includes(r.status) && typeof r.classroom === "string" &&
+        ["incidentType","incidentNumber"].every(k => r[k] == null || typeof r[k] === "string") &&
+        (r.resolvedAt == null || Number.isSafeInteger(r.resolvedAt)))) {
+        throw Error("Check each record for a classroom, status and millisecond timestamp (2000–2099).");
+    }
+    return {rows, name, simulated:rows.every(r => r.isTestData === true)};
+}
+function setRange(range) {
+    byId("rp-message").textContent = "";
+    selectedRange = range;
+    refreshAnalytics();
+}
+function chooseMonth(key) {
+    if (!key) return setRange(null);
+    setRange({from:key+"-01", to:iso(monthStart(key,1)-DAY)});
+}
+function changeSource(next) {
+    fileRequest++;
+    filePreview = next;
+    currentPeriod = "daily";
+    setRange(null);
 }
 
-/* ==========================================================================
-   MONTH NAVIGATOR
-   Lets Daily/Weekly step back to any past calendar month (e.g. July) instead
-   of only ever showing a trailing window ending today. Monthly mode already
-   covers the last 12 months in one chart, so the navigator is disabled there.
-========================================================================== */
-function monthNavLabel(anchor) {
-    if (!anchor) return "Live";
-    return anchor.toLocaleDateString("en-PH", { month: "long", year: "numeric", timeZone: "Asia/Manila" });
+async function openFiles(files) {
+    const serial = ++fileRequest;
+    let next;
+    try {
+        if (files.length !== 1 || !/\.json$/i.test(files[0].name)) throw Error("Choose one .json file.");
+        if (files[0].size > 12*1024*1024) throw Error("The file exceeds 12 MB.");
+        next = readPreview(await files[0].text(),files[0].name);
+    } catch(e) {
+        if (serial === fileRequest) byId("rp-message").textContent = "File not loaded. "+(e instanceof SyntaxError ? "Check the JSON format." : e.message);
+        return;
+    }
+    if (serial === fileRequest) changeSource(next);
 }
 
-function isSameMonth(a, b) {
-    return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth();
+function renderTools(rows, months, span) {
+    const view = byId("analytics-view");
+    view.classList.toggle("rp-file", !!filePreview);
+    view.classList.toggle("rp-restricted", !!(filePreview || selectedRange));
+    byId("rp-source-label").textContent = filePreview ?
+        (filePreview.simulated ? "Simulated data" : "File preview")+" · "+filePreview.name+" · Local only" : liveState;
+    byId("rp-return").hidden = !filePreview;
+    const {from,to} = chartRange;
+    const whole = from.endsWith("-01") && midnight(to) === monthStart(from,1)-DAY;
+    const key = selectedRange ? (whole ? from.slice(0,7) : "custom") : "";
+    if (whole) months.add(from.slice(0,7));
+    const values = [...months].sort();
+    const picker = byId("rp-month");
+    const signature = values.join(",") + (key === "custom" ? "*" : "");
+    if (picker.dataset.options !== signature) {
+        picker.dataset.options = signature;
+        picker.replaceChildren(new Option("All dates",""));
+        if (key === "custom") picker.add(new Option("Custom dates","custom",false,true));
+        for(const m of values) picker.add(new Option(monthName(m),m));
+        byId("rp-shortcuts").replaceChildren();
+        if (values.length <= 4) for (const m of values) {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.textContent = monthName(m);
+            b.dataset.month = m;
+            b.onclick = () => chooseMonth(m);
+            byId("rp-shortcuts").append(b);
+        }
+    }
+    picker.value = key;
+    for(const b of byId("rp-tools").querySelectorAll("[data-month]"))
+        b.setAttribute("aria-pressed",String(b.dataset.month===key));
+    const period = byId("analytics-period-select");
+    period.value = currentPeriod;
+    period.querySelector('[value="daily"]').disabled = span>730*DAY;
+    period.querySelector('[value="weekly"]').disabled = span>3650*DAY;
+    if (!byId("rp-message").textContent) {
+        byId("rp-from").value = from;
+        byId("rp-to").value = to;
+    }
+    const dates = fullDate(from) + (from===to ? "" : " – "+fullDate(to));
+    byId("rp-caption").textContent = dates+" · Philippine time"+(!rows.length ? " · No matching reports" : "");
+    const list = byId("rp-list");
+    list.hidden = !filePreview;
+    list.ontoggle = null;
+    list.querySelector("summary").textContent = "Browse reports ("+rows.length+")";
+    const table = list.querySelector("tbody");
+    table.replaceChildren();
+    if (!filePreview) { list.open = false; return; }
+    const time = new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Manila",month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"});
+    function showRows(){
+        if (!list.open || table.childElementCount) return;
+        const frag = document.createDocumentFragment();
+        for(const row of [...rows].sort((a,b)=>a.timestamp-b.timestamp)){
+            const tr = document.createElement("tr");
+            for(const v of [time.format(row.timestamp),row.incidentNumber,row.classroom,row.incidentType,row.status]){
+                tr.insertCell().textContent = v ?? "—";
+            }
+            frag.append(tr);
+        }
+        table.append(frag);
+        table.parentNode.parentNode.scrollTop=0;
+    }
+    list.ontoggle = showRows;
+    showRows();
 }
 
-function refreshMonthNavUI() {
-    const label = document.getElementById("analytics-month-label");
-    const prevBtn = document.getElementById("analytics-month-prev");
-    const nextBtn = document.getElementById("analytics-month-next");
-    const todayBtn = document.getElementById("analytics-month-today");
-    const nav = document.getElementById("analytics-month-nav");
-    if (!label || !prevBtn || !nextBtn || !todayBtn || !nav) return;
-
-    const disabled = currentPeriod === "monthly";
-    nav.classList.toggle("analytics-month-nav-disabled", disabled);
-    prevBtn.disabled = disabled;
-    nextBtn.disabled = disabled;
-    todayBtn.disabled = disabled;
-
-    label.textContent = disabled ? "Last 12 months" : monthNavLabel(selectedMonthAnchor);
-
-    const now = new Date();
-    const atCurrentMonth = !selectedMonthAnchor || isSameMonth(selectedMonthAnchor, now);
-    nextBtn.disabled = disabled || atCurrentMonth;
-    todayBtn.disabled = disabled || !selectedMonthAnchor;
-}
-
-function setupMonthNavControl() {
-    const prevBtn = document.getElementById("analytics-month-prev");
-    const nextBtn = document.getElementById("analytics-month-next");
-    const todayBtn = document.getElementById("analytics-month-today");
-    if (!prevBtn || !nextBtn || !todayBtn) return;
-
-    prevBtn.addEventListener("click", () => {
-        const base = selectedMonthAnchor || new Date();
-        selectedMonthAnchor = new Date(base.getFullYear(), base.getMonth() - 1, 1);
-        refreshMonthNavUI();
-        buildOrUpdateCharts();
+function setupAnalyticsTools() {
+    const view = byId("analytics-view");
+    const style = document.createElement("style");
+    style.textContent = filterCSS;
+    document.head.append(style);
+    const tools = document.createElement("div");
+    tools.id="rp-tools";
+    tools.className="rp-tools";
+    tools.innerHTML = `
+      <div class="rp-source">
+        <span id="rp-source-label" aria-live="polite"></span>
+        <input type="file" id="rp-file" accept=".json,application/json" hidden>
+        <button type="button" id="rp-open">Open JSON or drop here</button>
+        <button type="button" id="rp-return" hidden>Back to live data</button>
+      </div>
+      <div class="rp-range">
+        <label>Month<select id="rp-month"></select></label>
+        <label>From<input id="rp-from" type="date" min="2000-01-01" max="2099-12-31"></label>
+        <label>Through<input id="rp-to" type="date" min="2000-01-01" max="2099-12-31"></label>
+        <label id="rp-period">Group by</label>
+      </div>
+      <div class="rp-presets"><button type="button" id="rp-all" data-month="">All dates</button>
+        <div class="rp-presets" id="rp-shortcuts"></div><span id="rp-caption" role="status"></span>
+      </div>
+      <div id="rp-message" role="alert"></div>`;
+    view.querySelector(".analytics-intro").after(tools);
+    view.querySelector(".analytics-chart-card-volume p").textContent = "Select a point to filter by day, week or month.";
+    view.querySelector(".analytics-chart-card-status p").textContent = "Current status of reports filed during this period";
+    view.querySelector(".analytics-chart-card-risk p").textContent = "Reports and violations during this period";
+    byId("chart-classroom-empty").textContent = "No classroom reports in this period.";
+    byId("rp-period").append(byId("analytics-period-select"));
+    byId("analytics-month-nav")?.remove();
+    view.querySelector(".analytics-kpi-row").insertAdjacentHTML("afterend",`
+      <details id="rp-list" class="rp-list" hidden><summary></summary>
+      <div class="rp-scroll"><table><thead><tr><th>Reported (PHT)</th><th>Report</th><th>Location</th><th>Type</th><th>Status</th></tr></thead>
+      <tbody></tbody></table></div></details>`);
+    byId("rp-open").onclick = () => byId("rp-file").click();
+    byId("rp-file").onchange = e => { openFiles([...e.target.files]); e.target.value=""; };
+    byId("rp-return").onclick = () => changeSource(null);
+    view.addEventListener("dragover", e => {
+        if (!Array.from(e.dataTransfer.types).includes("Files")) return;
+        e.preventDefault();
+        tools.classList.add("rp-drag");
     });
-
-    nextBtn.addEventListener("click", () => {
-        if (!selectedMonthAnchor) return;
-        const now = new Date();
-        const next = new Date(selectedMonthAnchor.getFullYear(), selectedMonthAnchor.getMonth() + 1, 1);
-        selectedMonthAnchor = isSameMonth(next, now) ? null : next;
-        refreshMonthNavUI();
-        buildOrUpdateCharts();
+    view.addEventListener("dragleave", e => {if (!view.contains(e.relatedTarget)) tools.classList.remove("rp-drag");});
+    view.addEventListener("drop", e => {
+        e.preventDefault();
+        tools.classList.remove("rp-drag");
+        openFiles([...e.dataTransfer.files]);
     });
-
-    todayBtn.addEventListener("click", () => {
-        selectedMonthAnchor = null;
-        refreshMonthNavUI();
-        buildOrUpdateCharts();
-    });
-
-    refreshMonthNavUI();
+    byId("rp-month").onchange = e => {if(e.target.value!=="custom") chooseMonth(e.target.value);};
+    byId("rp-all").onclick = () => setRange(null);
+    for(const id of ["rp-from","rp-to"]) byId(id).onchange = () => {
+        const a = byId("rp-from"), b = byId("rp-to");
+        if (!a.value || !b.value || !a.validity.valid || !b.validity.valid || b.value < a.value) {
+            byId("rp-message").textContent = "Choose a valid range with From on or before Through. Charts still show the previous range.";
+            return;
+        }
+        setRange({from:a.value,to:b.value});
+    };
+    byId("analytics-period-select").onchange = e => {currentPeriod=e.target.value; refreshAnalytics();};
+    refreshAnalytics();
 }
 
 function setupRefreshButton() {
@@ -1366,8 +1484,7 @@ function setupRefreshButton() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-    setupPeriodControl();
-    setupMonthNavControl();
+    setupAnalyticsTools();
     setupCcActivityPeriodControl();
     setupRefreshButton();
     setupIncidentsListener();
