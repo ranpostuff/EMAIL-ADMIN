@@ -14,6 +14,11 @@ function describeSnapshot(s) {
 }
 
 function localAnswer(q,s,chart,live) {
+    if (/^bro[!?. ]*$/i.test(q))return "What would you like to check? Try “Explain the July pattern” or “How can we improve our school?”";
+    if (/\b(bayesian|deterministic|sawtooth|saw-tooth|july pattern|august pattern)\b/i.test(q) || /pattern.*(july|august)/i.test(q))
+        return "Figure 2.2 uses a deterministic cycle. July repeats 1, 2, 3, 4, 5 six times and ends at 1 on day 31, for 91 reports. Figure 2.1 uses 88 randomized reports in August. The manuscript does not describe a Bayesian model.";
+    if (/\b(manuscript|paper|figures?)\b/i.test(q) && /discrepan|match|differ|total|inconsisten/i.test(q))
+        return "The daily figures total 91 reports in July and 88 in August. July’s resolution and time-of-day charts total 180 and 181. August’s resolution discussion and time-of-day chart each total 185. See Paper figures in Analytics to compare the published values.";
     if (/^(hi|hey|hello|good (morning|evening|afternoon))[.!? ]*$/i.test(q))
         return "Hello! I can summarize today’s reports, explain a chart or compare the July and August simulations.";
     if (/^(?:([a-z]{1,2})\1+|test|testing|help|\?+)[.!? ]*$/i.test(q))
@@ -96,14 +101,27 @@ export async function dashboardReply(question,history,chart=false) {
             body:JSON.stringify({question,context,history:history.filter(m=>m.online===true).slice(-6)})
         });
         const data=await response.json();
-        if(response.ok && typeof data.answer==="string" && data.answer.trim()) return {answer:data.answer,local:false};
+        if(response.ok && typeof data.answer==="string" && data.answer.trim()) return {answer:data.answer,local:data.mode==="instant",source:data.mode==="instant"?"Dashboard":("Online · "+(data.provider||"AI")+(data.model?" · "+data.model:""))};
         if(typeof data.error==="string")reason=data.error;
     } catch(err) {
         if(controller.signal.aborted)reason="The online request timed out.";
         else if(err instanceof SyntaxError)reason="The server did not return a chat response.";
         else reason="The chat server could not be reached.";
     } finally { clearTimeout(timer); }
-    return {answer:reason+"\n\nLocal dashboard summary. "+describeSnapshot(snapshot),local:true};
+    // Make the fallback relevant and identify it separately from a model answer.
+    let suggestion="";
+    const top=snapshot.topClassrooms?.[0];
+    const n=snapshot.incidentStatistics?.total;
+    if(!chart && /improv|better|prevent|prioriti[sz]|recommend|what (can|should) we/i.test(question)){
+        const next=top ? "Review the "+top.count+" reports for "+top.label+" with staff. Check whether repeated reports describe the same event before drawing conclusions." :
+            "Start a weekly review of reports by location and time. Check for missing reports and duplicates.";
+        const duration=snapshot.incidentStatistics.avgResolutionLabel;
+        const baseline=duration && duration!=="Not enough data"?" The average time to close a report is "+duration+". That does not measure when help arrived.":"";
+        suggestion="Based on "+n+" live reports, excluding simulations, here are three steps.\n1. "+next+
+            "\n2. Record when staff acknowledge a report and when help arrives."+baseline+
+            "\n3. Run a scheduled practice drill, then compare acknowledgment times with the next drill.";
+    }
+    return {answer:reason+"\n\n"+(suggestion||"Local dashboard summary. "+describeSnapshot(snapshot)),local:true,source:"Local fallback"};
 }
 
 function loadHistory() {
@@ -135,10 +153,16 @@ function initAIAssistant() {
         }
     }
 
-    function addMessage(role, text) {
+    function addMessage(role, text, source) {
         const bubble = document.createElement("div");
         bubble.className = `ai-chat-bubble ai-chat-bubble-${role}`;
         bubble.textContent = text;
+        if(role==="assistant" && source){
+            const label=document.createElement("small");
+            label.style.cssText="display:block;margin-top:7px;opacity:.8;font-size:11px;overflow-wrap:anywhere";
+            label.textContent=source;
+            bubble.append(label);
+        }
         messagesEl.appendChild(bubble);
         messagesEl.scrollTop = messagesEl.scrollHeight;
         return bubble;
@@ -155,7 +179,7 @@ function initAIAssistant() {
 
     if (conversation.length) {
         if (emptyState) emptyState.classList.add("hidden");
-        conversation.forEach(item => addMessage(item.role, item.content));
+        conversation.forEach(item => addMessage(item.role, item.content, item.source));
     }
 
     let generation=0;
@@ -164,10 +188,10 @@ function initAIAssistant() {
         const typing=addTypingBubble();
         if (sendBtn) sendBtn.disabled=true;
         try {
-            const {answer,local}=await dashboardReply(question,conversation,false);
+            const {answer,local,source}=await dashboardReply(question,conversation,false);
             if (turn!==generation) return;
-            addMessage("assistant",answer);
-            conversation.push({role:"user",content:question,online:!local},{role:"assistant",content:answer,online:!local});
+            addMessage("assistant",answer,source||"Dashboard");
+            conversation.push({role:"user",content:question,online:!local},{role:"assistant",content:answer,source:source||"Dashboard",online:!local});
             conversation=conversation.slice(-12);
             saveHistory();
         } catch(error) {

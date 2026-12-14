@@ -486,6 +486,7 @@ function toggleEmptyNote(id, isEmpty) {
 ========================================================================== */
 function buildOrUpdateCharts() {
     const validIncidents = analyticsRows();
+    if(filePreview?.paper) return;
 
     // KPIs never depend on Chart.js — render them first, unconditionally,
     // so a blocked/failed CDN never blanks out the numbers.
@@ -1166,7 +1167,25 @@ function refreshAnalytics() {
     buildOrUpdateCharts();
 }
 
-const filterCSS = `#rp-source-label{font-size:12px;color:var(--text-secondary);margin:5px 0 0;overflow-wrap:anywhere}
+const filterCSS = `#analytics-view .rp-switch{flex-wrap:wrap} #analytics-view .rp-switch button{flex:auto} #analytics-view .rp-source{flex-wrap:wrap}
+#rp-paper-panel{grid-column:1/-1;min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+#rp-paper-panel[hidden],#analytics-view.rp-paper-mode>:is(.analytics-kpi-row,.analytics-chart-card,.analytics-chart-grid,#rp-charts,#rp-list,#ai-widget-fab,#ai-widget-panel){display:none!important}
+#rp-paper-panel .rp-fig{min-width:0;background:#271a25;color:#fcf8fa;border-radius:10px;border:1px solid #503348;padding:18px}
+#rp-paper-panel .rp-wide{grid-column:1/-1}
+#rp-paper-panel h3{font-size:16px;margin:0;line-height:1.4;font-weight:650;letter-spacing:-.15px}
+#rp-paper-panel small{font-size:11px;letter-spacing:.09em;color:#ffa4cf;text-transform:uppercase;font-weight:650;display:block;margin-bottom:6px}
+#rp-paper-panel p{margin:7px 0 0;line-height:1.55;color:#ddcbd6;font-size:13px}
+#rp-paper-panel .rp-scope{padding:12px 16px;background:#35212f;border-left:3px solid #ef90c0;margin:0}
+#rp-paper-panel .rp-bars{display:grid;gap:11px;margin-top:17px}
+#rp-paper-panel .rp-row{display:grid;grid-template-columns:100px minmax(20px,1fr) 32px;gap:9px;align-items:center;font-size:12px}
+#rp-paper-panel .rp-row b{text-align:right;font-variant-numeric:tabular-nums}
+#rp-paper-panel .rp-row em{display:block;height:9px;border-radius:3px;background:#483441}
+#rp-paper-panel .rp-row i{display:block;height:100%;border-radius:3px;background:#ee84b7}
+#rp-paper-panel .rp-line{overflow:auto}
+#rp-paper-panel svg{display:block;width:100%;min-width:610px;margin-top:12px}
+#rp-paper-panel .rp-row span {white-space:nowrap}
+@media(max-width:700px){#rp-paper-panel{grid-template-columns:minmax(0,1fr)}#rp-paper-panel .rp-fig{padding:13px}}
+#rp-source-label{font-size:12px;color:var(--text-secondary);margin:5px 0 0;overflow-wrap:anywhere}
 #analytics-view.rp-file #rp-source-label{color:#f4aacd}
 #rp-tools,#rp-charts,#rp-list{grid-column:1/-1;min-width:0;font-size:13px;color:var(--text-primary)}
 #analytics-view .rp-source,#rp-tools .rp-range,#rp-tabs,#rp-charts{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
@@ -1241,6 +1260,327 @@ const filterCSS = `#rp-source-label{font-size:12px;color:var(--text-secondary);m
 #analytics-view #rp-tools #rp-month{width:185px;min-height:42px;padding-inline:12px;font-size:14px}
 @media(max-width:600px){#analytics-view #rp-tools #rp-month{flex:1} #rp-caption{display:none}}
 `;
+const manuscript = {
+  "2026-07": {
+    "method": "Deterministic sawtooth",
+    "daily": {
+      "figure": "2.2",
+      "labels": [
+        "2026-07-01",
+        "2026-07-02",
+        "2026-07-03",
+        "2026-07-04",
+        "2026-07-05",
+        "2026-07-06",
+        "2026-07-07",
+        "2026-07-08",
+        "2026-07-09",
+        "2026-07-10",
+        "2026-07-11",
+        "2026-07-12",
+        "2026-07-13",
+        "2026-07-14",
+        "2026-07-15",
+        "2026-07-16",
+        "2026-07-17",
+        "2026-07-18",
+        "2026-07-19",
+        "2026-07-20",
+        "2026-07-21",
+        "2026-07-22",
+        "2026-07-23",
+        "2026-07-24",
+        "2026-07-25",
+        "2026-07-26",
+        "2026-07-27",
+        "2026-07-28",
+        "2026-07-29",
+        "2026-07-30",
+        "2026-07-31"
+      ],
+      "counts": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        1,
+        2,
+        3,
+        4,
+        5,
+        1,
+        2,
+        3,
+        4,
+        5,
+        1,
+        2,
+        3,
+        4,
+        5,
+        1,
+        2,
+        3,
+        4,
+        5,
+        1,
+        2,
+        3,
+        4,
+        5,
+        1
+      ],
+      "total": 91,
+      "source": "word/charts/chart2.xml"
+    },
+    "classrooms": {
+      "figure": "3.2",
+      "labels": [
+        "8-F",
+        "10-D",
+        "10-C",
+        "10-B",
+        "9-E"
+      ],
+      "counts": [
+        4,
+        4,
+        4,
+        4,
+        4
+      ],
+      "total": 20,
+      "source": "word/charts/chart4.xml"
+    },
+    "resolution": {
+      "figure": "4.2",
+      "labels": [
+        "< 5 min",
+        "5–10 min",
+        "10–20 min",
+        "20–30 min",
+        "30–60 min",
+        "> 60 min"
+      ],
+      "counts": [
+        0,
+        0,
+        14,
+        21,
+        65,
+        80
+      ],
+      "total": 180,
+      "source": "word/charts/chart6.xml"
+    },
+    "timeOfDay": {
+      "figure": "5.2",
+      "labels": [
+        "Morning",
+        "Afternoon",
+        "Evening",
+        "Night"
+      ],
+      "counts": [
+        0,
+        181,
+        0,
+        0
+      ],
+      "total": 181,
+      "source": "word/charts/chart8.xml"
+    },
+    "formula": "1 + ((day - 1) % 5)",
+    "note": "The daily series totals 91. The resolution and time-of-day series total 180 and 181. These are independent manuscript values."
+  },
+  "2026-08": {
+    "method": "Randomized simulation",
+    "daily": {
+      "figure": "2.1",
+      "labels": [
+        "2026-08-01",
+        "2026-08-02",
+        "2026-08-03",
+        "2026-08-04",
+        "2026-08-05",
+        "2026-08-06",
+        "2026-08-07",
+        "2026-08-08",
+        "2026-08-09",
+        "2026-08-10",
+        "2026-08-11",
+        "2026-08-12",
+        "2026-08-13",
+        "2026-08-14",
+        "2026-08-15",
+        "2026-08-16",
+        "2026-08-17",
+        "2026-08-18",
+        "2026-08-19",
+        "2026-08-20",
+        "2026-08-21",
+        "2026-08-22",
+        "2026-08-23",
+        "2026-08-24",
+        "2026-08-25",
+        "2026-08-26",
+        "2026-08-27",
+        "2026-08-28",
+        "2026-08-29",
+        "2026-08-30",
+        "2026-08-31"
+      ],
+      "counts": [
+        2,
+        1,
+        3,
+        7,
+        0,
+        3,
+        3,
+        1,
+        2,
+        4,
+        1,
+        3,
+        2,
+        0,
+        2,
+        2,
+        2,
+        1,
+        4,
+        5,
+        5,
+        3,
+        5,
+        4,
+        4,
+        3,
+        4,
+        1,
+        4,
+        2,
+        5
+      ],
+      "total": 88,
+      "source": "word/charts/chart1.xml"
+    },
+    "classrooms": {
+      "figure": "3.1",
+      "labels": [
+        "7-A",
+        "8-A",
+        "12-SAPPHIRE",
+        "10-A",
+        "9-A"
+      ],
+      "counts": [
+        38,
+        33,
+        31,
+        28,
+        28
+      ],
+      "total": 158,
+      "source": "word/charts/chart3.xml"
+    },
+    "resolution": {
+      "figure": "4.1",
+      "labels": [
+        "< 5 min",
+        "5–10 min",
+        "10–20 min",
+        "20–30 min",
+        "30–60 min",
+        "> 60 min"
+      ],
+      "counts": [
+        0,
+        12,
+        13,
+        16,
+        46,
+        98
+      ],
+      "total": 185,
+      "source": "Discussion, Figure 4.1. The embedded chart instead contains classroom counts."
+    },
+    "timeOfDay": {
+      "figure": "5.1",
+      "labels": [
+        "Morning",
+        "Afternoon",
+        "Evening",
+        "Night"
+      ],
+      "counts": [
+        87,
+        98,
+        0,
+        0
+      ],
+      "total": 185,
+      "source": "word/charts/chart7.xml"
+    },
+    "alternateClassrooms": {
+      "figure": "4.1",
+      "labels": [
+        "11-EBONY",
+        "9-A",
+        "9-B",
+        "7-B",
+        "9-D"
+      ],
+      "counts": [
+        5,
+        6,
+        6,
+        6,
+        10
+      ],
+      "total": 33,
+      "source": "word/charts/chart5.xml"
+    },
+    "note": "The daily series totals 88. The top five in Figure 3.1 sum to 158. Figure 4.1 displays a different classroom series. The resolution discussion and time-of-day chart each total 185. August 28 and 30 have 1 and 2 reports in the workbook."
+  }
+};
+// Keep published aggregates separate from per-incident analytics. The paper's
+// figures cover different totals, so never turn a figure into incident rows.
+function renderReference(panel, key) {
+    const entry=manuscript[key];
+    if(!entry){ panel.replaceChildren();return; }
+    const july=key==="2026-07";
+    const name=july?"July 2026":"August 2026";
+    const daily=entry.daily;
+    const x=i=>23+i*27.7, y=n=>200-n*22;
+    const ticks=daily.counts.map((n,i)=>`<text x="${x(i)}" y="222" fill="#d1bfce">${i+1}</text>
+        <circle cx="${x(i)}" cy="${y(n)}" r="3.6" fill="#ff9acb"><title>${daily.labels[i]} · ${n} reports</title></circle>
+        <text x="${x(i)}" y="${y(n)-10}" fill="#fff3fa" font-weight="650">${n}</text>`).join("");
+    const points=daily.counts.map((n,i)=>x(i)+","+y(n)).join(" ");
+    const bars=(series,title,note="")=>`<article class="rp-fig">
+       <small>Figure ${series.figure} · ${name}</small><h3>${title}</h3>
+       <div class="rp-bars">${series.counts.map((n,i)=>`<div class="rp-row"><span>${series.labels[i]}</span><em><i style="width:${100*n/Math.max(...series.counts)}%"></i></em><b>${n}</b></div>`).join("")}</div>
+       <p>${note || "Series total · "+series.total}</p></article>`;
+    const caption=july?"The count increases from 1 to 5 and starts over every five days. July 31 starts the seventh cycle.":
+        "August 4 peaks at 7 reports. August 5 and 14 have no reports. August 28 and 30 have 1 and 2 respectively.";
+    // All strings below come from embedded, verified constants, never file HTML.
+    panel.innerHTML=`<article class="rp-fig rp-wide">
+       <small>Figure ${daily.figure} · ${name} · ${daily.total} simulated reports</small>
+       <h3>${entry.method}</h3><p>${caption}</p>
+       <div class="rp-line" tabindex="0"><svg viewBox="0 0 880 243" role="img" aria-label="Daily report counts from day 1 to 31. ${daily.counts.join(", ")}" text-anchor="middle" font-size="13">
+       ${[0,2,4,6].map(n=>`<path d="M18 ${y(n)} H863" stroke="#4e3749"/>`).join("")}
+       <polyline points="${points}" fill="none" stroke="#ff8ec3" stroke-width="2.6" stroke-linejoin="round"/>${ticks}
+       <text x="440" y="242" font-size="12" fill="#d1bfce">Day of month</text></svg></div>
+       </article>
+       <p class="rp-wide rp-scope">${entry.note}</p>
+       ${bars(entry.classrooms,"Top classrooms","Five displayed classrooms · "+entry.classrooms.total+" reports")}
+       ${bars(entry.timeOfDay,"Time of day")}
+       ${bars(entry.resolution,"Resolution time",july?"Series total · 180":"Discussion values · 185 reports. The embedded chart shows classrooms.")}
+       ${july?"":bars(entry.alternateClassrooms,"Classrooms in the embedded chart","The discussion of Figure 3.1 also lists these counts.")}`;
+}
+
 const STUDY_DATA = {
  "TRND_20260701_7A_01": {
   "classroom": "7-A",
@@ -4110,6 +4450,7 @@ const STUDY_DATA = {
 // No automatic database writes. Only explicitly approved, resolved test history
 // is publishable. Never import personal identifiers, notes or arbitrary HTML.
 const bundled = readPreview(JSON.stringify({incidents:STUDY_DATA}),"July & August 2026");
+const paperSource={...bundled,paper:true};
 let publishing = false;
 function safeReport(row) {
     if (!row.isTestData || row.status !== "Resolved" ||
@@ -4128,7 +4469,7 @@ function safeReport(row) {
     return result;
 }
 function shareable(source) {
-    return source?.simulated && source.rows.length<=1000 && source.rows.every(r => safeReport(r));
+    return !source?.paper && source?.simulated && source.rows.length<=1000 && source.rows.every(r => safeReport(r));
 }
 function historySignature(r) {
     return JSON.stringify([r.timestamp,r.classroom,r.incidentType,r.resolvedAt,r.status,r.isTestData]);
@@ -4152,7 +4493,7 @@ async function publishStudy() {
     const auth = getAuth(firebaseApp), user=auth.currentUser;
     if (!user || !navigator.onLine) {msg.textContent="Connect to the internet and sign in as an administrator to save.";return;}
     publishing=true;
-    const lock = [...document.querySelectorAll("#rp-open,#rp-return,#rp-study,#rp-save,#rp-file")];
+    const lock = [...document.querySelectorAll("#rp-open,#rp-return,#rp-study,#rp-paper,#rp-save,#rp-file")];
     lock.forEach(b=>b.disabled=true);
     let added=0, skipped=0, conflicts=0, failed=0;
     try {
@@ -4275,6 +4616,12 @@ function describeSeries(rows) {
 function drawCalendar(source) {
     const key=chartRange.from.slice(0,7);
     const picker=byId("rp-month");
+    if (filePreview?.paper) {
+        picker.dataset.years="paper";
+        picker.replaceChildren(...Object.keys(manuscript).map(k=>new Option(monthName(k),k)));
+        picker.value=key;
+        return;
+    }
     const year=Number(currentMonth().slice(0,4));
     const years=new Set([year,year-1,+key.slice(0,4)]);
     for(const row of source) years.add(new Date(Number(row.timestamp)+PH).getUTCFullYear());
@@ -4299,6 +4646,7 @@ function createToolbar() {
       <div class="rp-switch">
         <button type="button" id="rp-return">Live data</button>
         <button type="button" id="rp-study">July &amp; August 2026</button>
+        <button type="button" id="rp-paper">Paper figures</button>
       </div>
       <input type="file" id="rp-file" accept=".json,application/json" hidden>
       <button type="button" id="rp-open" title="Choose or drop a JSON file">Import JSON</button>
@@ -4332,13 +4680,30 @@ function createToolbar() {
         byId(id).onclick=()=>{byId(panel).hidden=!byId(panel).hidden;byId(id).setAttribute("aria-expanded",String(!byId(panel).hidden));};
     }
 
-    byId("rp-study").onclick=()=>changeSource(bundled);
+    el.insertAdjacentHTML("afterend",'<div id="rp-paper-panel" hidden></div>');
+    const switchStudy=target=>{
+        const month=selectedRange.from.slice(0,7);
+        const previous=filePreview;
+        changeSource(target);
+        if(previous && manuscript[month]) chooseMonth(month);
+    };
+    byId("rp-study").onclick=()=>switchStudy(bundled);
+    byId("rp-paper").onclick=()=>switchStudy(paperSource);
     byId("rp-save").onclick=publishStudy;
     byId("rp-study").title="Open 179 simulated reports";
 }
 
 function readPreview(raw, name) {
     const value = JSON.parse(raw.replace(/^\uFEFF/,""));
+    if(value?.format==="RescuePriority.paper.v1"){
+        // Reject altered copies instead of labelling other data as manuscript evidence.
+        const same=(a,b)=>a===b || (a && b && typeof a==="object" && typeof b==="object" &&
+            Array.isArray(a)===Array.isArray(b) && Object.keys(a).length===Object.keys(b).length &&
+            Object.keys(a).every(k=>Object.hasOwn(b,k)&&same(a[k],b[k])));
+        if(!same(value.months,manuscript)||!same(value.incidents,STUDY_DATA))
+            throw Error("The file differs from the verified paper. Open Paper figures to see the original values.");
+        return paperSource;
+    }
     const records = value?.incidents ?? value;
     if (!records || typeof records !== "object") throw Error("Choose incident JSON.");
     const rows = Object.entries(records).map(([key,r])=>({...r,key}));
@@ -4389,6 +4754,10 @@ async function openFiles(files) {
 function renderTools(rows,source) {
     const view = byId("analytics-view");
     view.classList.toggle("rp-file", !!filePreview);
+    const paper=!!filePreview?.paper;
+    view.classList.toggle("rp-paper-mode",paper);
+    byId("rp-paper").setAttribute("aria-pressed",String(paper));
+    byId("rp-paper-panel").hidden=!paper;
 
     const tests=rows.filter(r=>r.isTestData===true).length;
     byId("rp-source-label").textContent=filePreview ?
@@ -4413,6 +4782,14 @@ function renderTools(rows,source) {
 
     const dates = fullDate(from) + (from===to ? "" : " – "+fullDate(to));
     byId("rp-caption").textContent = dates+" · Philippine time"+(!rows.length ? " · No matching reports" : "");
+    if(paper){
+        byId("rp-source-label").textContent="Manuscript figures · Read only";
+        byId("rp-summary").textContent="Each chart shows its published values. Choose July & August 2026 to recalculate from individual reports.";
+        renderReference(byId("rp-paper-panel"),key);
+    } else if (filePreview===bundled) {
+        byId("rp-source-label").textContent="Simulated records · "+rows.length+" of 179 reports";
+        if(manuscript[key]) byId("rp-summary").textContent=manuscript[key].method+" · "+byId("rp-summary").textContent;
+    }
     const list = byId("rp-list");
     list.hidden = !filePreview;
     list.ontoggle = null;

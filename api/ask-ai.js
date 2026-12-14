@@ -2,10 +2,10 @@
 import { createHash } from "node:crypto";
 
 const NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
-const NVIDIA_MODEL = process.env.NVIDIA_MODEL?.trim() || "meta/llama-3.3-70b-instruct";
-const GEMINI_MODEL = (process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash").replace(/^models\//,"");
+const NVIDIA_MODEL = process.env.NVIDIA_MODEL?.trim() || "nvidia/nemotron-3.5-lightning-30b-a3b";
+const GEMINI_MODEL = (process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite").replace(/^models\//,"");
 const GEMINI_ROOT = "https://generativelanguage.googleapis.com/v1beta/models";
-const TOTAL_MS = 8800;
+const TOTAL_MS = 9400;
 const cacheModels = new Map();
 const CACHE_TTL_MS = 2 * 60 * 1000;
 const CACHE_MAX_ENTRIES = 80;
@@ -106,9 +106,9 @@ function readCache(key) {
     return item;
 }
 
-function writeCache(key, answer, provider) {
+function writeCache(key, answer, provider, model) {
     if (responseCache.size >= CACHE_MAX_ENTRIES) responseCache.delete(responseCache.keys().next().value);
-    responseCache.set(key, { answer, provider, createdAt: Date.now() });
+    responseCache.set(key, { answer, provider, model, createdAt: Date.now() });
 }
 
 
@@ -140,42 +140,73 @@ async function runProvider(service, key, context, history, question, deadline) {
     const headers=nvidia?{Authorization:"Bearer "+key}:{"x-goog-api-key":key};
     const prompt="Dashboard snapshot (JSON)\n"+JSON.stringify(context)+"\n\nAdministrator question\n"+question;
     const modelKey=service+":"+createHash("sha256").update(key).digest("hex").slice(0,16);
-    let model=cacheModels.get(modelKey) || (nvidia?NVIDIA_MODEL:GEMINI_MODEL);
+    const preferred=nvidia?NVIDIA_MODEL:GEMINI_MODEL;
+    const saved=cacheModels.get(modelKey);
+    let model=saved?.until>Date.now()?saved.model:preferred;
+    const candidates=nvidia?
+        ["nvidia/nemotron-3.5-lightning-30b-a3b","google/gemma-3-12b-it","google/gemma-3-4b-it","nvidia/nemotron-3.5-bolt-e4b","nvidia/nemotron-3-ultra-550b-a55b"]:
+        ["gemini-3.5-flash-lite","gemini-3.6-flash","gemini-3.1-flash-lite","gemini-3.8-flash"];
+    const catalogURL=nvidia?"https://integrate.api.nvidia.com/v1/models":GEMINI_ROOT+"?pageSize=1000";
+    async function replacements(){
+        // Prefer text chat models advertised by the provider. Do not send a
+        // question to embeddings, safety classifiers or other specialist APIs.
+        try {
+            const catalog=await receive(catalogURL,{headers},Math.min(deadline,Date.now()+1350));
+            const available=nvidia?catalog.data?.map(m=>m.id):catalog.models?.filter(m=>m.supportedGenerationMethods?.includes("generateContent")).map(m=>m.name.replace(/^models\//,""));
+            if(available?.length){
+                const known=candidates.filter(id=>available.includes(id));
+                const related=available.filter(id=>nvidia?
+                    /^(nvidia\/nemotron-[0-9.]+-(?:lightning|bolt|nano)-[a-z0-9-]+|google\/gemma-[0-9.-]+b-it|meta\/llama-[0-9.-]+b-instruct)$/i.test(id):
+                    /^gemini-[0-9.]+-flash(-lite)?$/.test(id));
+                const pool=[...new Set([...known,...related])];
+                if(pool.length)return pool;
+            }
+        } catch(err) {
+            if (["quota","access"].includes(err.message))throw err;
+        }
+        return candidates;
+    }
     const generate=async ()=>{
         const url=nvidia?NVIDIA_URL:GEMINI_ROOT+"/"+encodeURIComponent(model)+":generateContent";
         const body=nvidia?{
             model,messages:[{role:"system",content:SYSTEM_PROMPT},...history,{role:"user",content:prompt}],
-            max_tokens:540,stream:false
+            max_tokens:700,stream:false
         }:{
             systemInstruction:{parts:[{text:SYSTEM_PROMPT}]},
             contents:[...history.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),
                 {role:"user",parts:[{text:prompt}]}],
             generationConfig:{maxOutputTokens:1024}
         };
+        if(nvidia && model.startsWith("google/gemma-")) {
+            body.messages=[{role:"user",content:SYSTEM_PROMPT+"\n"+prompt}];
+        }
+        if(nvidia && model.startsWith("nvidia/nemotron-3")) {
+            body.chat_template_kwargs={enable_thinking:false};
+        }
         const data=await receive(url,{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify(body)},deadline);
         const answer=cleanAnswer(nvidia ? data.choices?.[0]?.message?.content :
             data.candidates?.[0]?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||"").join(""));
         if(!answer)throw new Error("empty");
         return answer;
     };
-    try {return await generate();}
-    catch(error) {
-        if (!["model","request"].includes(error.message) || deadline-Date.now()<900) throw error;
-        // An expired model ID can otherwise break every request. Use only a
-        // text model advertised by the same provider for the configured key.
-        const catalog=await receive(nvidia?"https://integrate.api.nvidia.com/v1/models":GEMINI_ROOT+"?pageSize=100",
-            {headers},deadline);
-        const available=nvidia ? catalog.data?.map(m=>m.id) :
-            catalog.models?.filter(m=>m.supportedGenerationMethods?.includes("generateContent")).map(m=>m.name.replace(/^models\//,""));
-        const replacement=available?.find(id=>id!==model && (nvidia?
-            /^(meta\/llama-3\.[13]-(8|70)b-instruct|nvidia\/nemotron-3-nano-30b-a3b)$/i.test(id):
-            /^gemini-[\d.]+-flash(-lite)?$/.test(id)));
-        if(!replacement)throw error;
-        model=replacement;
-        const answer=await generate();
-        cacheModels.set(modelKey,model);
-        return answer;
+    let options=null;
+    const tried=new Set();
+    let lastError;
+    while (model && tried.size<3 && Date.now()<deadline) {
+        tried.add(model);
+        try {
+            const answer=await generate();
+            cacheModels.set(modelKey,{model,until:Date.now()+30*60*1000});
+            return {answer,model};
+        } catch(err) {
+            lastError=err;
+            if(!["model","request","empty"].includes(err.message)) throw err;
+            cacheModels.delete(modelKey);
+            if (!options) options=await replacements();
+            model=options.find(id=>!tried.has(id));
+        }
     }
+    throw lastError || new Error("timeout");
 }
 
 export default async function handler(req, res) {
@@ -196,17 +227,17 @@ export default async function handler(req, res) {
 
     const key = cacheKey(trimmedQuestion, safeContext, safeHistory);
     const cached = readCache(key);
-    if (cached) return res.status(200).json({ answer: cached.answer, provider: cached.provider, cached: true });
+    if (cached) return res.status(200).json({ answer: cached.answer, provider: cached.provider, model:cached.model, cached: true });
 
     const providers=[["NVIDIA",process.env.NVIDIA_API_KEY?.trim()],["Gemini",process.env.GEMINI_API_KEY?.trim()]].filter(([,token])=>token);
     const expires=Date.now()+TOTAL_MS;
     const failures=[];
     for (const [i,[service,token]] of providers.entries()) {
         try {
-            const deadline=i===0 && providers.length>1 ? Date.now()+4100 : expires;
-            const answer=await runProvider(service,token,safeContext,safeHistory,trimmedQuestion,deadline);
-            writeCache(key,answer,service);
-            return res.status(200).json({answer,provider:service,mode:"online"});
+            const deadline=i===0 && providers.length>1 ? Math.min(expires,Date.now()+4600) : expires;
+            const {answer,model}=await runProvider(service,token,safeContext,safeHistory,trimmedQuestion,deadline);
+            writeCache(key,answer,service,model);
+            return res.status(200).json({answer,provider:service,model,mode:"online"});
         } catch(err) {
             const code=["timeout","access","model","request","quota","empty"].includes(err.message)?err.message:"unavailable";
             failures.push(code);
@@ -216,7 +247,7 @@ export default async function handler(req, res) {
     const reasons={
         timeout:"The online assistant timed out.",
         access:"The provider rejected a key or denied model access. Check the production API keys in Vercel.",
-        model:"The selected AI model is unavailable. Check the model setting in Vercel.",
+        model:"No supported chat model answered. Check which text models your production key can access.",
         quota:"The provider reached its request or quota limit. Check the provider quota before retrying.",
         empty:"The provider returned an empty answer.",
         request:"The provider rejected the model or request settings.",
@@ -225,5 +256,5 @@ export default async function handler(req, res) {
     };
     const codes=failures.length?[...new Set(failures)]:["missing"];
     return res.status(codes.includes("quota")?429:codes[0]==="timeout"?504:503)
-        .json({error:codes.map(c=>reasons[c]).join(" "),codes});
+        .json({error:codes.map(c=>reasons[c]).join(" "),codes,providers:providers.map(([name],i)=>({name,code:failures[i]}))});
 }
