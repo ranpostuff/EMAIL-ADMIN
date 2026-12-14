@@ -1530,6 +1530,335 @@
     <script type="module" src="auth.js"></script>
     <script type="module" src="script.js"></script>
     <script type="module" src="emergency-alert.js"></script>
+    <script type="module" id="rp-phone-map">
+// Enhance the existing admin blueprint only on phone-sized touch screens.
+// Keep the original cards, event listeners, status badges and Firebase bindings.
+const phone = matchMedia("(pointer: coarse) and (max-width: 700px), (pointer: coarse) and (max-height: 550px) and (max-width: 1000px)");
+const byId = id => document.getElementById(id);
+const view = byId("campus-map-view");
+const shell = document.querySelector(".app-shell");
+const map = byId("campus-blueprint");
+
+let unmount;
+function updateMode() {
+    if (phone.matches) {
+        if (!unmount && map && view && shell) unmount = mount();
+    } else if (unmount) {
+        unmount();
+        unmount = undefined;
+    }
+}
+// script.js builds the room cards in its earlier DOMContentLoaded callback.
+document.addEventListener("DOMContentLoaded", updateMode, {once:true});
+phone.addEventListener("change", updateMode);
+
+function mount() {
+    const css = document.createElement("style");
+    css.textContent = `
+/* Loaded only for the phone viewer. The existing map remains the live source. */
+.rp-map-shown #campus-map-view .school-map-section {padding:9px;min-width:0}
+.rp-map-shown #campus-map-view .section-header {order:2;border:0;padding:0;margin:10px 0 0;justify-content:flex-end}
+.rp-map-shown #campus-map-view .section-header h2 {display:none}
+.rp-map {display:flex;flex-direction:column;gap:8px;min-width:0;height:68vh;height:68dvh;container:mapframe / size;color:#fff8fb;font:500 14px/1.22 -apple-system,BlinkMacSystemFont,Arial,sans-serif;box-sizing:border-box}
+.rp-map,.rp-map * {box-sizing:border-box}
+.rp-map-open {overflow:hidden;overscroll-behavior:none}
+.rp-map.rp-expanded {position:fixed;inset:0;z-index:900;height:100vh;height:100dvh;width:100%;background:#181019;padding:max(6px,env(safe-area-inset-top)) max(9px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(9px,env(safe-area-inset-left))}
+.rp-map-turned .rp-map.rp-expanded,.rp-map-turned .modal-overlay:not(.hidden) {
+    top:50%;left:50%;bottom:auto;right:auto;position:fixed;width:100vh;width:100dvh;height:100vw;transform:translate(-50%,-50%) rotate(90deg);
+    padding:max(6px,env(safe-area-inset-right)) max(9px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left)) max(9px,env(safe-area-inset-top))
+}
+.rp-map-bar,.rp-map-footer,.rp-map-buttons,.rp-map-zoom,.rp-map button {display:flex;align-items:center;gap:6px}
+.rp-map-bar,.rp-map-footer {justify-content:space-between}
+.rp-map-bar strong {font-size:clamp(15px,5cqw,20px);letter-spacing:-.5px}
+.rp-map button {background:#342332;color:#ffe7f4;font:inherit;font-weight:650;cursor:pointer;border:1px solid #67425b;border-radius:10px;padding:6px 10px;min-height:39px;justify-content:center}
+.rp-map button[data-tool=expand] {background:#ff98c6;border-color:transparent;color:#381029}
+.rp-map button[data-tool=rotate][aria-pressed=true] {color:#ff9ec6;border-color:#ff9ec6}
+.rp-map-zoom {gap:0}
+.rp-map-zoom button {min-width:40px;border-radius:0;font-size:19px}
+.rp-map-zoom button:first-child {border-radius:10px 0 0 10px}
+.rp-map-zoom button:last-child {border-radius:0 10px 10px 0}
+.rp-map-zoom [data-tool=fit] {font-size:14px;padding-inline:4px;width:48px;color:#ffafd0;border-inline:0}
+.rp-map-zoom button:disabled {color:#ae95a7}
+.rp-map button[data-tool=alerts] {background:#601e35;color:#ffdcde;border-color:#a4455a;white-space:nowrap;max-width:48%;overflow:hidden}
+.rp-map button[data-tool=alerts]:disabled {background:transparent;border-color:transparent;color:#d3bdcd;cursor:default}
+.rp-map-scroll {overflow:auto;flex:1;min-height:0;min-width:0;overscroll-behavior:contain;border:1px solid #634558;border-radius:12px;background:#201720;scrollbar-width:thin}
+/* Fixed student picker geometry. Keep every dimension in the same
+   coordinate space, including the gaps between rooms. */
+.rp-map-scroll {display:flex;background:#1b141c}
+.rp-map-sheet {position:relative;flex:none;overflow:hidden;margin:auto}
+.rp-map #campus-blueprint {
+    display:flex;flex-direction:column;gap:8px;position:absolute;
+    top:0;left:0;width:900px;min-width:900px;height:506.05px;
+    transform-origin:0 0;transform:scale(var(--rp-scale,1));
+    padding:13.6px;border:1px solid #543b50;border-radius:10px;background:#201720;
+}
+.rp-map .wing {display:flex;gap:6.4px;margin:0;min-width:0;min-height:0;align-items:stretch}
+.rp-map .wing-top {height:62px;flex-wrap:nowrap}
+.rp-map .wing-bottom {margin-left:320px;width:50%;height:52px;flex-wrap:nowrap}
+.rp-map .blueprint-middle {display:flex;gap:9.6px;height:346.86px}
+.rp-map .wing-left,.rp-map .wing-right {width:170px;flex:none;flex-direction:column}
+.rp-map .room-card {
+    flex:1;min-width:0;min-height:0;display:flex;align-items:center;justify-content:center;
+    padding:0;background:#362a38;border:1px solid #665163;border-radius:6px;color:white;
+    font:700 14px/1.06 Arial,sans-serif;letter-spacing:0;text-align:center;touch-action:manipulation;
+}
+.rp-map .room-card:focus-visible {outline:2px solid #ff9ccc;outline-offset:-2px}
+.rp-map .room-card .room-number,.rp-map .room-status-badge {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.rp-map .rp-map-code {white-space:normal;max-width:100%;overflow-wrap:normal}
+.rp-map .wing-top .rp-map-code {font-size:13px}
+.rp-map .courtyard-area {
+    flex:1;display:flex;flex-direction:column;position:relative;align-items:flex-start;justify-content:center;
+    padding:38.4px 9.6px 9.6px 17.6px;gap:8px;min-width:0;
+    background:radial-gradient(#604b5e8a 1px, transparent 1.1px) 0 0/12px 12px,#221722;border:1px solid #55364d;border-radius:8px
+}
+.rp-map .shs-cluster {display:flex;flex-direction:column;gap:6.4px;background:#30202e;width:48%;padding:6.4px;border:1px solid #80536d;border-radius:8px}
+.rp-map .shs-tier-label {color:#ffbada;line-height:14px;height:14px;letter-spacing:.6px;font-size:13px;padding-left:2.4px}
+.rp-map .shs-tier {display:flex;gap:6.4px;height:48px}
+.rp-map .shs-tier .room-card {background:#492f44;border-color:#805779;font-size:12px}
+.rp-map .courtyard-gym-slot {position:absolute;top:50%;right:16px;transform:translateY(-50%);width:108px;height:168px;margin:0}
+.rp-map .room-card-gym {width:100%;height:100%;background:#402e50;border-color:#826199;color:#ebd6ff;font-size:17px;letter-spacing:2px}
+.rp-map .room-card.emergency-active {color:white;background:#d92346!important;border-color:#ffb2c2!important;animation:none!important;box-shadow:0 0 8px #ff4e7859}
+.rp-map .room-card.emergency-wide {background:#991226!important}
+.rp-map .room-card.emergency-active::after {content:"";position:absolute;right:3px;top:3px;width:6px;height:6px;border-radius:100%;background:white}
+@container mapframe (width < 350px) {
+    .rp-map .rp-map-buttons button {font-size:12px;gap:4px;padding:5px 7px}
+    .rp-map .rp-map-buttons svg {width:15px}
+    .rp-map .rp-map-bar strong {font-size:14px}
+}
+@container mapframe (width < 285px) {
+    .rp-map .rp-map-bar {flex-wrap:wrap}
+    .rp-map button[data-tool=alerts] {font-size:12px;padding:4px}
+}
+@container mapframe (aspect-ratio > 1.6) and (width > 580px) {
+    .rp-map .rp-map-bar {padding-left:0}
+    .rp-map .rp-map-footer {position:absolute;top:0;left:50%;transform:translateX(-50%);gap:12px}
+    .rp-map .rp-map-footer button {font-size:13px;min-height:39px}
+    .rp-map .rp-map-footer .rp-map-zoom button {font-size:16px}
+    .rp-map .rp-map-bar strong {font-size:17px}
+}
+.rp-map-open .emergency-alert-banner,.rp-map-open #emergency-toast-stack {display:none}
+.rp-map-open .emergency-alert-frame {box-shadow:inset 0 0 0 3px #e3415c;animation:none}
+.rp-map-open .rp-map #silence-all {position:static;transform:none;max-width:100%;margin:auto;min-height:34px;padding:6px 10px;font-size:13px;border:1px solid #ea6e85;width:100%}
+.rp-map-shown #room-modal {backdrop-filter:none;background:rgba(0,0,0,.25);align-items:flex-end}
+.rp-map-shown #room-modal .modal-card {margin:0 auto;width:100%;max-width:560px;max-height:56%;padding:15px;gap:12px;overscroll-behavior:contain}
+.rp-map-shown #room-modal .modal-card>* {flex-shrink:0}
+.rp-map-shown #room-modal .modal-header {margin-right:34px}
+.rp-map-shown #room-modal .modal-actions {order:-1;gap:7px}
+.rp-map-shown #room-modal .modal-header {order:-2}
+.rp-map-shown #room-modal .btn {min-height:40px;font-size:12px;padding:6px}
+.rp-map-shown #room-modal .preview-box {order:2}
+.rp-map-shown #room-modal:not(.hidden) {z-index:1000000}
+.rp-map-shown #reporter-modal:not(.hidden),.rp-map-shown #resolve-modal:not(.hidden) {z-index:1000001}
+.rp-map-open .modal-overlay .modal-card {max-height:95%}
+/* Use the safe edge of the viewer when combining the two toolbars. */
+@container mapframe (aspect-ratio > 1.6) and (width > 580px) {
+    .rp-expanded .rp-map-footer {top:max(6px,env(safe-area-inset-top));left:46%}
+    .rp-map-turned .rp-expanded .rp-map-footer {top:max(6px,env(safe-area-inset-right))}
+    .rp-map:not(.rp-expanded) .rp-map-footer {position:static;transform:none}
+}
+.rp-map-shown #room-modal .btn-ack {color:#ffd37b}
+.rp-map-shown #room-modal .btn-notify-help {color:#a0f5d2}
+.rp-map-shown #room-modal .modal-card {padding-bottom:max(14px,env(safe-area-inset-bottom))}
+.rp-map-shown #room-modal .modal-card .modal-details-grid {display:grid;grid-template-columns:1fr;gap:5px}
+.rp-map-shown #room-modal .modal-actions {margin-top:0}
+
+.rp-map-zoom [data-tool=actual] {font-size:13px;min-width:38px;padding:4px;border-right:0}
+.rp-map-zoom [aria-pressed=true] {background:#5a324b;color:#ffd8ec}
+.rp-map .rp-map-footer [data-tool=alerts] {min-width:0;font-size:13px;padding:4px 7px}
+@container mapframe (width < 330px) {
+ .rp-map .rp-map-zoom button {min-width:32px;width:33px;padding-inline:1px}
+ .rp-map .rp-map-footer [data-tool=alerts] {font-size:12px}
+}
+.rp-map .wing-bottom {align-items:center}
+.rp-map .wing-bottom .room-card {height:23.05px}
+.rp-map:not(.rp-expanded) {height:clamp(270px,52vw,440px)}
+.rp-map .rp-map-scroll {position:relative}
+.rp-map .rp-map-footer button[aria-pressed=true] {color:#ffd3ea;background:#683854}
+.rp-map .rp-map-guide {display:none}
+@container mapframe (orientation:portrait) and (min-height:605px) {
+    .rp-map .rp-map-guide {display:block;font-size:12px;color:#d1becb;text-align:center;line-height:1.5}
+}
+`;
+    document.head.append(css);
+    const root = document.createElement("section");
+    root.className = "rp-map";
+    root.setAttribute("aria-label", "Interactive campus map");
+    const paths = {
+        expand: "M8 3H3V8 M16 3h5v5 M3 16v5h5 M16 21h5v-5",
+        shrink: "M8 3v5H3 M16 3v5h5 M3 16h5v5 M16 21v-5h5",
+        rotate: "M3 10a9 9 0 0 1 15-5l3 3M21 3v5h-5 M21 14a9 9 0 0 1-15 5l-3-3M3 21v-5h5"
+    };
+    function icon(name) {
+        return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[name]+'"/></svg>';
+    }
+    root.innerHTML = `
+        <div class="rp-map-bar">
+            <strong>Campus map</strong>
+            <div class="rp-map-buttons">
+                <button type="button" data-tool="rotate">${icon("rotate")}Rotate</button>
+                <button type="button" data-tool="expand"></button>
+            </div>
+        </div>
+        <div class="rp-map-scroll"><div class="rp-map-sheet"></div></div>
+        <div class="rp-map-guide">Swipe to move around the map. Tap Fit to see all rooms.</div>
+        <div class="rp-map-footer">
+            <button type="button" data-tool="alerts" aria-live="polite"></button>
+            <div class="rp-map-zoom">
+                <button type="button" data-tool="minus" aria-label="Zoom out">−</button>
+                <button type="button" data-tool="fit" aria-label="Fit entire map">Fit</button>
+                <button type="button" data-tool="actual" aria-label="Original student map size">1:1</button>
+                <button type="button" data-tool="plus" aria-label="Zoom in">+</button>
+            </div>
+        </div>`;
+    const scroll = root.querySelector(".rp-map-scroll");
+    const tool = name => root.querySelector('[data-tool="'+name+'"]');
+    const anchor = document.createComment("campus blueprint");
+    map.before(anchor);
+    anchor.after(root);
+    const sheet = root.querySelector(".rp-map-sheet");
+    sheet.append(map);
+    const original = new Map();
+    const short = {"Facility Room":"F.R.", "9-A OFFICE":"9-A", "P. OFFICE":"P. Office", "SSIG OFFICE":"SSIG", "SCIENCE LAB":"Sci Lab", "COMP LAB":"ICT", "CANTEEN":"Canteen", "CLINIC":"Clinic"};
+    for (const card of map.querySelectorAll(".room-card")) {
+        const label = card.querySelector(".room-number");
+        const full = label.textContent.trim();
+        original.set(card,[card.getAttribute("title"),card.getAttribute("role"),card.getAttribute("tabindex")]);
+        card.title = full;
+        card.setAttribute("role","button");
+        card.tabIndex = 0;
+        const slim = document.createElement("span");
+        slim.className = "rp-map-code";
+        slim.setAttribute("aria-hidden","true");
+        const code = short[full] || full;
+        if (card.closest(".shs-tier") && /^1[12]-/.test(code)) {
+            const [grade, name] = code.split("-");
+            slim.append(grade, document.createElement("br"), name.slice(0,4));
+        } else slim.textContent = code;
+        if (code.length > 7) slim.classList.add("rp-long");
+        card.append(slim);
+    }
+    let full = false, turned = false, zoom = null, nextAlert = 0;
+    const body = document.body;
+    const stopButton = byId("silence-all");
+    const stopPlace = document.createComment("siren control");
+    stopButton?.before(stopPlace);
+    const visible = () => !view.classList.contains("hidden") && !shell.classList.contains("hidden");
+    const activeRooms = () => Array.from(map.querySelectorAll(".emergency-active"));
+    function updateAlerts() {
+        const active = activeRooms();
+        const jump = tool("alerts");
+        jump.textContent = active.length === 1 ? "Alert · "+active[0].title :
+            active.length ? active.length+" alerts" : map.querySelectorAll(".room-card").length+" rooms";
+        jump.disabled = !active.length;
+        jump.title = active.length ? "View active room" : "No active rooms";
+    }
+    // Null requests a fit. 1 is the student form's original size.
+    function setZoom(level) {
+        if (!scroll.clientWidth || !scroll.clientHeight) return;
+        const fit = Math.min(scroll.clientWidth / map.offsetWidth, scroll.clientHeight / 506.05);
+        const last = Number(root.style.getPropertyValue("--rp-scale")) || 1;
+        const cx = scroll.scrollWidth > scroll.clientWidth ? (scroll.scrollLeft+scroll.clientWidth/2)/last : map.offsetWidth/2;
+        const cy = scroll.scrollHeight > scroll.clientHeight ? (scroll.scrollTop+scroll.clientHeight/2)/last : 253;
+        const scale = Math.min(3, Math.max(fit,level ?? fit));
+        zoom = (level === null || scale === fit) ? null : scale;
+        root.style.setProperty("--rp-scale",scale);
+        sheet.style.width = map.offsetWidth*scale+"px";
+        sheet.style.height = 506.05*scale+"px";
+        tool("minus").disabled = zoom === null;
+        tool("plus").disabled = scale >= 3;
+        tool("actual").setAttribute("aria-pressed",String(scale === 1));
+        tool("fit").setAttribute("aria-pressed",String(zoom === null));
+        const start = level === 1 && last !== 1;
+        root.querySelector(".rp-map-guide").textContent = zoom === null ? "Tap 1:1 for the student map’s original size." : "Swipe to move around the map. Tap Fit to see all rooms.";
+        // Keep the current location on rotation and initial stylesheet load.
+        if (last === scale) return;
+        scroll.scrollLeft = start ? 0 : cx*scale-scroll.clientWidth/2;
+        scroll.scrollTop = start ? 0 : cy*scale-scroll.clientHeight/2;
+    }
+    const resize = new ResizeObserver(()=>setZoom(zoom));
+    resize.observe(scroll);
+    function display(expanded, rotate=false) {
+        const entering = expanded && !full;
+        full = expanded && visible();
+        turned = full && rotate;
+        body.classList.toggle("rp-map-open", full);
+        body.classList.toggle("rp-map-turned", turned);
+        root.classList.toggle("rp-expanded", full);
+        if (full) {
+            if (root.parentNode !== body) body.append(root);
+            if (stopButton) root.append(stopButton);
+        } else {
+            if (root.previousSibling !== anchor) anchor.after(root);
+            if (stopButton) stopPlace.after(stopButton);
+        }
+        const expand = tool("expand");
+        expand.innerHTML = full ? icon("shrink")+"Exit" : icon("expand")+"Full screen";
+        expand.setAttribute("aria-label",full ? "Exit full screen" : "Full screen");
+        tool("rotate").setAttribute("aria-pressed",String(turned));
+        if (entering) zoom = 1;
+        if (!full) zoom = null;
+        setZoom(zoom);
+        if (entering) scroll.scrollTo(0,0);
+    }
+    tool("expand").onclick = () => display(!full);
+    tool("rotate").onclick = () => display(true,!turned);
+    tool("minus").onclick = () => setZoom(Number(root.style.getPropertyValue("--rp-scale"))-.35);
+    tool("plus").onclick = () => setZoom(Number(root.style.getPropertyValue("--rp-scale"))+.35);
+    tool("actual").onclick = () => { setZoom(1); scroll.scrollTo(0,0); };
+    tool("fit").onclick = () => setZoom(null);
+    tool("alerts").onclick = () => {
+        const active = activeRooms();
+        if (active.length) {
+            const card = active[nextAlert++ % active.length];
+            card.scrollIntoView({block:"center",inline:"center"});
+            card.click();
+        }
+    };
+    root.addEventListener("keydown", event => {
+        if (event.target.matches(".room-card") && ["Enter"," "].includes(event.key)) {
+            event.preventDefault();
+            event.target.click();
+        }
+    });
+    const orientation = matchMedia("(orientation: landscape)");
+    // Use the actual viewport when the OS turns. Otherwise the rotate
+    // control swaps and turns the whole viewer, including its touch targets.
+    const orient = () => display(full,false);
+    orientation.addEventListener("change", orient);
+    function escape(event) {
+        if (event.key === "Escape" && full && !document.querySelector(".modal-overlay:not(.hidden)")) display(false);
+    }
+    document.addEventListener("keydown", escape);
+    function syncView() {
+        if (!visible() && full) display(false);
+        body.classList.toggle("rp-map-shown", visible());
+    }
+    const changes = new MutationObserver(syncView);
+    for (const el of [view,shell]) changes.observe(el,{attributes:true,attributeFilter:["class"]});
+    const alerts = new MutationObserver(updateAlerts);
+    alerts.observe(map,{subtree:true,attributes:true,attributeFilter:["class"]});
+    display(false);
+    syncView();
+    updateAlerts();
+    return () => {
+        changes.disconnect();
+        alerts.disconnect();
+        resize.disconnect();
+        orientation.removeEventListener("change",orient);
+        document.removeEventListener("keydown",escape);
+        display(false);
+        body.classList.remove("rp-map-shown");
+        for (const [card,attrs] of original) {
+            card.querySelector(".rp-map-code").remove();
+            ["title","role","tabindex"].forEach((key,i) => attrs[i]===null?card.removeAttribute(key):card.setAttribute(key,attrs[i]));
+        }
+        stopPlace.remove();
+        anchor.replaceWith(map);
+        root.remove();
+        css.remove();
+    };
+}
+    </script>
     <script type="module" src="insights.js"></script>
     <script type="module" src="weather.js"></script>
     <script type="module" src="calendar.js"></script>
