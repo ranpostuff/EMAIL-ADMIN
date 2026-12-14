@@ -19,10 +19,11 @@
                                          time, instead of while hidden)
 ========================================================================== */
 
-import { database, SCHOOL_FACILITIES, isClassroomFacility, displayFacilityName } from "./script.js";
+import { getAuth } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+import { firebaseApp, database, SCHOOL_FACILITIES, isClassroomFacility, displayFacilityName } from "./script.js";
 import { sectionsState, studentsState } from "./students.js";
 import { violationsState } from "./violations.js";
-import { ref, onValue } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
+import { ref, onValue, get, runTransaction } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
 
 const incidentsRootRef = ref(database, "incidents");
 let incidents = [];
@@ -45,12 +46,15 @@ function setupIncidentsListener() {
         (snapshot) => {
             const data = snapshot.val() || {};
             incidents = Object.keys(data).map(key => ({ key, ...data[key] }));
-            liveState = "Live data · Firebase";
+            liveState = "Shared history";
+            hasLiveSnapshot = true;
+            updateBadges();
             if (!filePreview) refreshAnalytics();
             buildOrUpdateHomeCharts();
             buildOrUpdateCommandCenterCharts();
         },
         (error) => {
+            hasLiveSnapshot=false;
             liveState = "Firebase unavailable · Open a JSON file to preview it";
             if (!filePreview) refreshAnalytics();
             console.error("[analytics listener] Firebase read failed:", error.code, error.message);
@@ -128,9 +132,9 @@ function getPalette() {
         pinkDark: themeColor("--accent-pink-dark", "#C2368F"),
         pinkSoft: themeColor("--accent-pink-soft", "#FFD6EC"),
         pinkLightest: themeColor("--accent-pink-lightest", "#FFF3FA"),
-        safe: themeColor("--status-safe", "#0E8F4E"),
-        warning: themeColor("--status-warning", "#A6720C"),
-        emergency: themeColor("--status-emergency", "#D92D20"),
+        safe: themeColor("--status-safe","#0E8F4E"),
+        warning: themeColor("--status-warning","#A6720C"),
+        emergency: themeColor("--status-emergency","#D92D20"),
         textPrimary: themeColor("--text-primary", "#1C1720"),
         textSecondary: themeColor("--text-secondary", "#6B6470"),
         border: themeColor("--border-color", "#E4E1E6"),
@@ -225,7 +229,12 @@ const phLabel = (key, opts) => new Date(midnight(key)).toLocaleDateString("en-US
 const fullDate = key => phLabel(key, {day:"numeric", month:"short",year:"numeric"});
 const monthName = key => phLabel(key+"-01", {month:"long", year:"numeric"});
 const byId = id => document.getElementById(id);
-let filePreview = null, selectedRange = null, chartRange, fileRequest = 0;
+function calendarMonth(key) {
+    return {from:key+"-01",to:iso(monthStart(key,1)-DAY)};
+}
+const currentMonth = () => asDay(Date.now()).slice(0,7);
+let filePreview = null, selectedRange = calendarMonth(currentMonth()), chartRange, fileRequest = 0;
+let latestRows = [], hasLiveSnapshot = false;
 let liveState = "Connecting to Firebase…";
 
 function inRange(ts) {
@@ -235,29 +244,17 @@ function inRange(ts) {
 
 function analyticsRows() {
     const source = filePreview ? filePreview.rows : getValidIncidents().filter(r=>Number(r.timestamp)>=Date.UTC(2000,0,1)-PH && Number(r.timestamp)<Date.UTC(2100,0,1)-PH);
-    const rows = selectedRange ? source.filter(r => inRange(r.timestamp)) : source;
-    let first = Infinity, last = -Infinity;
-    const months = new Set();
-    for (const row of source) {
-        const t = Number(row.timestamp);
-        first = Math.min(first,t);
-        last = Math.max(last,t);
-        months.add(asDay(t).slice(0,7));
-    }
-    const today = asDay(Date.now());
-    chartRange = selectedRange || (source.length ? {from:asDay(first), to:asDay(last)} : {from:today,to:today});
-    if (!filePreview) months.add(today.slice(0,7));
-    // Keep long histories readable even with sparse or widely separated dates.
-    const span = midnight(chartRange.to) - midnight(chartRange.from);
-    if ((span > 730*DAY && currentPeriod === "daily") || (span > 3650*DAY && currentPeriod === "weekly")) currentPeriod = "monthly";
-    renderTools(rows, months, span);
+    chartRange = selectedRange;
+    const rows = source.filter(r => inRange(r.timestamp));
+    latestRows = rows;
+    renderTools(rows,source);
     return rows;
 }
 
 // Calendar arithmetic uses UTC on shifted Manila dates. Weekly buckets start
 // on Sunday. Partial weeks never include records outside the selected range.
-function buildAnalyticsPeriodBuckets(period) {
-    const start = midnight(chartRange.from), end = midnight(chartRange.to);
+function buildAnalyticsPeriodBuckets(period, range=chartRange) {
+    const start = midnight(range.from), end = midnight(range.to);
     function bucket(d) {
         if (period === "monthly") return monthStart(iso(d));
         if (period === "weekly") return d - new Date(d).getUTCDay()*DAY;
@@ -541,7 +538,7 @@ function buildOrUpdateCharts() {
                     backgroundColor: withAlpha(palette.pink, 0.18),
                     borderWidth: 2,
                     fill: true,
-                    tension: 0.24,
+                    tension: 0,
                     pointRadius: ctx => ctx.dataset.data.length <= 2 ? 4 : 0,
                     pointHoverRadius: 5,
                     pointHoverBackgroundColor: palette.pink,
@@ -563,7 +560,7 @@ function buildOrUpdateCharts() {
                         borderColor: palette.emergency,
                         backgroundColor: palette.emergency,
                         borderWidth: 2,
-                        tension: 0.3,
+                        tension: 0,
                         pointRadius: 2.5,
                         pointBackgroundColor: palette.emergency
                     },
@@ -573,7 +570,7 @@ function buildOrUpdateCharts() {
                         borderColor: palette.safe,
                         backgroundColor: palette.safe,
                         borderWidth: 2,
-                        tension: 0.3,
+                        tension: 0,
                         pointRadius: 2.5,
                         pointBackgroundColor: palette.safe
                     }
@@ -726,7 +723,7 @@ function updateDataset(chart, labels, data) {
     if (!chart) return;
     chart.data.labels = labels;
     chart.data.datasets[0].data = data;
-    chart.update();
+    chart.update("none");
 }
 
 // Same as updateDataset, but for charts with more than one dataset (e.g.
@@ -737,7 +734,7 @@ function updateMultiDataset(chart, labels, dataArrays) {
     dataArrays.forEach((data, i) => {
         if (chart.data.datasets[i]) chart.data.datasets[i].data = data;
     });
-    chart.update();
+    chart.update("none");
 }
 
 /* ==========================================================================
@@ -755,91 +752,19 @@ function isCommandCenterViewVisible() {
     return !!view && !view.classList.contains("hidden");
 }
 
-/* Independent bucket logic from buildAnalyticsPeriodBuckets — deliberately
-   not shared, so tuning the hero chart's window (fewer, thicker bars) never
-   risks changing the Analytics page's "Incident Volume" / "Active vs.
-   Resolved" time buckets. */
-function buildActivitySeries(validIncidents, period, offset = 0) {
-    const now = new Date();
-    const buckets = new Map();
-
-    function dayKey(d) { return d.toLocaleDateString("en-CA", { timeZone: "Asia/Manila" }); }
-    function dayLabel(d) { return d.toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "Asia/Manila" }); }
-    function weekLabel(d) { return d.toLocaleDateString("en-PH", { month: "short", day: "numeric", timeZone: "Asia/Manila" }); }
-    function monthKey(d) { return d.toLocaleDateString("en-CA", { year: "numeric", month: "2-digit", timeZone: "Asia/Manila" }).slice(0, 7); }
-    function monthLabel(d) { return d.toLocaleDateString("en-PH", { month: "short", year: "numeric", timeZone: "Asia/Manila" }); }
-
-    if (period === "monthly") {
-        // offset shifts the whole 6-month window back in whole months —
-        // offset 0 is the normal "last 6 months ending this month" window.
-        const anchorMonth = new Date(now.getFullYear(), now.getMonth() - offset, 1);
-        for (let i = 5; i >= 0; i--) {
-            const d = new Date(anchorMonth.getFullYear(), anchorMonth.getMonth() - i, 1);
-            buckets.set(monthKey(d), { label: monthLabel(d), active: 0, resolved: 0 });
-        }
-        validIncidents.forEach(inc => {
-            const key = monthKey(new Date(Number(inc.timestamp)));
-            if (!buckets.has(key)) return;
-            const bucket = buckets.get(key);
-            const status = safeStatus(inc);
-            if (status === "Active") bucket.active++;
-            else if (status === "Resolved") bucket.resolved++;
-        });
-    } else if (period === "weekly") {
-        const msPerWeek = 7 * 24 * 60 * 60 * 1000;
-        const startOfThisWeek = new Date(now);
-        startOfThisWeek.setHours(0, 0, 0, 0);
-        startOfThisWeek.setDate(startOfThisWeek.getDate() - startOfThisWeek.getDay());
-        // offset shifts the 6-week window back by whole weeks.
-        const anchorWeekStart = new Date(startOfThisWeek.getTime() - offset * msPerWeek);
-
-        const weekStarts = [];
-        for (let i = 5; i >= 0; i--) {
-            weekStarts.push(new Date(anchorWeekStart.getTime() - i * msPerWeek));
-        }
-        weekStarts.forEach(ws => buckets.set(ws.getTime(), { label: weekLabel(ws), active: 0, resolved: 0 }));
-
-        validIncidents.forEach(inc => {
-            const ts = Number(inc.timestamp);
-            for (let i = weekStarts.length - 1; i >= 0; i--) {
-                if (ts >= weekStarts[i].getTime()) {
-                    const bucket = buckets.get(weekStarts[i].getTime());
-                    const status = safeStatus(inc);
-                    if (status === "Active") bucket.active++;
-                    else if (status === "Resolved") bucket.resolved++;
-                    break;
-                }
-            }
-        });
-    } else {
-        // daily — 7 days, thicker/fewer bars to match the reference
-        // proportions. offset shifts the window back by whole days, so
-        // scrolling can reach any past date instead of being capped at
-        // the last 7 days.
-        const anchorDay = new Date(now);
-        anchorDay.setDate(anchorDay.getDate() - offset);
-        for (let i = 6; i >= 0; i--) {
-            const d = new Date(anchorDay);
-            d.setDate(d.getDate() - i);
-            buckets.set(dayKey(d), { label: dayLabel(d), active: 0, resolved: 0 });
-        }
-        validIncidents.forEach(inc => {
-            const key = dayKey(new Date(Number(inc.timestamp)));
-            if (!buckets.has(key)) return;
-            const bucket = buckets.get(key);
-            const status = safeStatus(inc);
-            if (status === "Active") bucket.active++;
-            else if (status === "Resolved") bucket.resolved++;
-        });
+// The trend chart also advances by calendar month, independently of Analytics.
+function buildActivitySeries(validIncidents, period, offset) {
+    const key=iso(monthStart(currentMonth(),-offset)).slice(0,7);
+    const range=calendarMonth(key);
+    const buckets=buildAnalyticsPeriodBuckets(period,range);
+    const counts=new Map(buckets.keys.map(k=>[k,0]));
+    for(const row of validIncidents) {
+        const day=asDay(row.timestamp);
+        if (day<range.from || day>range.to) continue;
+        const bucket=buckets.bucketKeyForTimestamp(Number(row.timestamp));
+        counts.set(bucket,counts.get(bucket)+1);
     }
-
-    const entries = [...buckets.values()];
-    return {
-        labels: entries.map(e => e.label),
-        activeData: entries.map(e => e.active),
-        resolvedData: entries.map(e => e.resolved),
-        rangeLabel: entries.length ? `${entries[0].label} \u2013 ${entries[entries.length - 1].label}` : "\u2014"
-    };
+    return {labels:buckets.labels, data:[...counts.values()],rangeLabel:monthName(key)};
 }
 
 // Two overlapping bubbles (Active / Resolved), sized by share of total,
@@ -943,9 +868,9 @@ function buildOrUpdateCommandCenterCharts() {
     if (!ccChartsBuilt && !isCommandCenterViewVisible()) return;
 
     const activity = buildActivitySeries(validIncidents, ccActivityPeriod, ccActivityOffset);
-    const trendData = activity.activeData.map((a, i) => a + activity.resolvedData[i]);
+    const trendData = activity.data;
 
-    toggleEmptyNote("chart-cc-activity-empty", validIncidents.length === 0);
+    toggleEmptyNote("chart-cc-activity-empty", !trendData.some(Boolean));
     updateCcTrendRangeLabel(activity.rangeLabel);
 
     Chart.defaults.font.family = palette.fontFamily;
@@ -968,7 +893,7 @@ function buildOrUpdateCommandCenterCharts() {
                         backgroundColor: "rgba(255, 102, 196, 0.16)",
                         borderWidth: 2.5,
                         fill: true,
-                        tension: 0.4,
+                        tension: 0,
                         pointRadius: 3,
                         pointHoverRadius: 5,
                         pointBackgroundColor: palette.pink,
@@ -1031,30 +956,9 @@ function trendAreaOptions(palette) {
    Command Center's trendAreaOptions (same tooltip idea, different look)
    since the two charts serve different visual roles.
 ========================================================================== */
-// Open the clicked bucket, respecting clipped first/last weeks and months.
-function inspectBucket(event, points) {
-    if (!points.length) return;
-    const period = currentPeriod;
-    const start = buildAnalyticsPeriodBuckets(period).keys[points[0].index];
-    if (!Number.isFinite(start)) return;
-    const end = period === "monthly" ? monthStart(iso(start),1)-DAY :
-        start + (period === "weekly" ? 6 : 0)*DAY;
-    const from = iso(Math.max(start,midnight(chartRange.from)));
-    const to = iso(Math.min(end,midnight(chartRange.to)));
-    currentPeriod = "daily";
-    setRange({from,to});
-    if (filePreview && from === to) {
-        const list = byId("rp-list");
-        list.open = true;
-        list.scrollIntoView({block:"nearest"});
-    } else {
-        byId("rp-tools").scrollIntoView({block:"nearest"});
-    }
-}
-
 function volumeAreaOptions(palette) {
     return {
-        onClick: inspectBucket,
+
         responsive: true,
         maintainAspectRatio: false,
         interaction: { mode: "index", intersect: false },
@@ -1097,14 +1001,14 @@ function setupCcActivityPeriodControl() {
         select.value = ccActivityPeriod;
         select.addEventListener("change", () => {
             ccActivityPeriod = select.value;
-            // A different period has a different-sized window, so start it
-            // back at "now" rather than carrying over an offset that meant
-            // something different under the old period.
-            ccActivityOffset = 0;
             buildOrUpdateCommandCenterCharts();
         });
     }
 
+    for(const id of ["cc-activity-period-select"]) {
+        const monthly=byId(id)?.querySelector('[value="monthly"]');
+        if(monthly) monthly.remove(); // a single calendar month never needs a trailing month series
+    }
     setupCcTrendScrollControls();
 }
 
@@ -1121,6 +1025,7 @@ function setupCcTrendScrollControls() {
     if (!prevBtn || !nextBtn) return;
 
     prevBtn.addEventListener("click", () => {
+        if (ccActivityOffset >= (Number(currentMonth().slice(0,4))-2000)*12 + Number(currentMonth().slice(5))-1) return;
         ccActivityOffset += 1;
         nextBtn.disabled = ccActivityOffset <= 0;
         buildOrUpdateCommandCenterCharts();
@@ -1157,7 +1062,7 @@ function activeResolvedLineOptions(palette) {
         plugins: {
             legend: { display: false },
             tooltip: {
-                backgroundColor: palette.textPrimary,
+                backgroundColor: "#231f28",
                 titleColor: "#ffffff",
                 bodyColor: "#ffffff",
                 titleFont: { size: 11, weight: "700" },
@@ -1205,7 +1110,7 @@ function sectionRiskBarOptions(palette) {
         plugins: {
             legend: { display: false },
             tooltip: {
-                backgroundColor: palette.textPrimary,
+                backgroundColor: "#231f28",
                 titleColor: "#ffffff",
                 bodyColor: "#ffffff",
                 titleFont: { size: 11, weight: "700" },
@@ -1261,49 +1166,3182 @@ function refreshAnalytics() {
     buildOrUpdateCharts();
 }
 
-const filterCSS = `
-#analytics-view .rp-tools,#analytics-view .rp-list{grid-column:1/-1;min-width:0;border:1px solid var(--border-color);border-radius:10px;background:var(--bg-panel);color:var(--text-primary);font-size:13px}
-#analytics-view .rp-tools{padding:14px;display:grid;gap:12px}
-#analytics-view .rp-source,#analytics-view .rp-range,#analytics-view .rp-presets{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
-#analytics-view .rp-source{border-bottom:1px solid var(--border-color);padding-bottom:12px;gap:12px}
-#rp-source-label{flex:1 1 205px;overflow-wrap:anywhere;font-weight:650}
-#analytics-view .rp-tools :is(button,input,select){font:inherit;font-weight:550;border-radius:7px;padding:8px 11px;min-height:38px;border:1px solid #70485f;background:#321e2e;color:#fff7fd;min-width:0;color-scheme:dark;box-sizing:border-box;line-height:1.35}
-#analytics-view .rp-tools :is(button,select){cursor:pointer}
-#analytics-view .rp-tools button:hover,#analytics-view .rp-tools button[aria-pressed=true]{background:#8f1d5d;border-color:#ea7bb1}
-#analytics-view .rp-tools #rp-open{border:1px dashed #da8db7;color:#ffcae4}
-#analytics-view .rp-tools.rp-drag{outline:3px solid #f49aca;background:#432338}
-#analytics-view .rp-tools label{display:grid;gap:5px;min-width:0;flex:1 1 134px;font-size:12px;color:#decbd6}
-#analytics-view .rp-tools label :is(input,select){width:100%;font-size:14px}
-#analytics-view .rp-range{align-items:flex-end}
-#analytics-view .rp-tools [hidden],#analytics-view .rp-list[hidden],#analytics-view.rp-file .analytics-chart-card-risk,#analytics-view.rp-restricted :is(.ai-ask-chart-btn,#ai-widget-fab,#ai-widget-panel){display:none!important}
-#analytics-view.rp-file>.analytics-chart-card-status{grid-column:1/-1}
-#rp-caption{color:#e1cbd8;font-size:12px;line-height:1.5;margin-left:auto}
-#rp-message{color:#ffbdb8;font-weight:600}
-#rp-message:empty{display:none}
-#analytics-view .rp-list summary{cursor:pointer;padding:14px;font-weight:650}
-.rp-scroll{overflow:auto;max-height:360px}
-#analytics-view .rp-list table{width:100%;font-size:13px;white-space:nowrap;border-collapse:separate;border-spacing:0}
-#analytics-view .rp-list :is(td,th){text-align:left;padding:10px 14px;border-top:1px solid var(--border-color)}
-#analytics-view .rp-list th{position:sticky;top:0;background:#352131}
-#analytics-view .analytics-kpi-card{min-width:0}
-@media(max-width:660px){
-#analytics-view .rp-range{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-#analytics-view .rp-tools{padding:10px}
-#analytics-view .rp-tools label :is(input,select){font-size:13px;padding:6px 3px}
-#analytics-view .rp-tools button{flex:auto}
-#analytics-view .analytics-kpi-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-#analytics-view .analytics-kpi-card{padding:12px;min-height:86px}
-#analytics-view .analytics-kpi-value{font-size:1.25rem;overflow-wrap:anywhere}
-#analytics-view .analytics-chart-header-actions:empty{display:none}
-#rp-caption{margin:0;width:100%}
+const filterCSS = `#rp-source-label{font-size:12px;color:var(--text-secondary);margin:5px 0 0;overflow-wrap:anywhere}
+#analytics-view.rp-file #rp-source-label{color:#f4aacd}
+#rp-tools,#rp-charts,#rp-list{grid-column:1/-1;min-width:0;font-size:13px;color:var(--text-primary)}
+#analytics-view .rp-source,#rp-tools .rp-range,#rp-tabs,#rp-charts{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+#analytics-view :where(.rp-source,#rp-tools,#rp-charts) :is(button,select,input){
+ font:inherit;font-size:13px;font-weight:550;line-height:1.3;min-height:37px;border:1px solid #68405a;
+ background:#321d2c;color:#f4eff6;padding:8px 12px;border-radius:7px;cursor:pointer;color-scheme:dark;min-width:0
 }
+#analytics-view :where(.rp-source,#rp-tools,#rp-charts) button:hover{background:#322a35}
+#analytics-view :where(.rp-source,#rp-tools,#rp-charts) button:disabled{color:#817787;cursor:default}
+#analytics-view .rp-switch{display:inline-flex;align-items:center;border:1px solid #68405a;background:var(--bg-panel);border-radius:8px;padding:2px;gap:1px}
+#analytics-view .rp-switch :is(button,select){background:transparent;border:0;min-height:32px;border-radius:5px;padding:6px 11px}
+#analytics-view select option{background:#221d27}
+#analytics-view .rp-switch button[aria-pressed=true]{background:#632443;color:#ffc6e0}
+#analytics-view #rp-month{width:145px;text-align:center}
+#analytics-view #rp-save{background:#ef9dc5;color:#281120;border-color:#ef9dc5;font-weight:650}
+#analytics-view #rp-save:disabled{background:#4c4049;color:#cec4cb}
+#analytics-view #rp-guide{color:#f1a0c8;background:transparent;border-color:transparent}
+#analytics-view #rp-guide{margin-left:auto}
+#rp-caption{font-size:12px;color:var(--text-secondary);margin-left:auto}
+#rp-message:not(:empty),#rp-notes{padding:12px;margin-top:10px;border-radius:8px;background:#27202a;color:#e7dce7;font-size:13px;line-height:1.6}
+#rp-notes{flex:1 1 100%;margin:0;padding:15px}
+#rp-explain{white-space:pre-line;line-height:1.9;color:#d9cfdc;margin-top:5px}
+#analytics-view #rp-tabs{gap:4px}
+#analytics-view #rp-tabs button{border:0;border-radius:5px;background:none;color:#c9becc}
+#analytics-view #rp-tabs button[aria-pressed=true]{background:#382234;color:#ffbcdc}
+#analytics-view #rp-tabs button:hover{background:#322934}
+#rp-tools.rp-drag{outline:2px dashed #ed93bc;outline-offset:8px}
+#analytics-view .analytics-chart-card-volume,#analytics-view.rp-file>.analytics-chart-card-status,#analytics-view.one-chart>.analytics-chart-card{grid-column:1/-1}
+#analytics-view.one-chart .analytics-chart-grid {grid-template-columns:1fr}
+#analytics-view.one-chart .analytics-chart-grid:not(:has(.analytics-chart-card:not(.rp-muted))){display:none}
+#analytics-view.one-chart .analytics-chart-card .analytics-chart-canvas-wrap {height:clamp(220px,37vh,420px);min-height:210px}
+#analytics-view #rp-list{background:var(--bg-panel);border:1px solid var(--border-color);border-radius:8px;order:5}
+#rp-list summary{padding:14px;cursor:pointer}
+#rp-list .rp-scroll{overflow:auto;max-height:320px}
+#rp-list table{border-spacing:0;width:100%;white-space:nowrap;font-size:13px}
+#rp-list :is(th,td){text-align:left;border-top:1px solid var(--border-color);padding:11px 14px}
+#rp-list th{position:sticky;top:0;background:#25212a}
+#admin-account-meta,#analytics-view [hidden],#analytics-view .rp-muted {display:none!important}
+#analytics-view .analytics-intro{flex-wrap:wrap;gap:10px}
+#analytics-view #rp-pick-chart{display:none}
+#analytics-view .rp-switch button[aria-pressed=true]{background:#67294e;color:#fff}
+#rp-list summary{color:var(--text-primary)}
+.study-count{color:var(--text-secondary);font-size:12px}
+#cc-status-rings-legend .cc-bubble-legend-bar-fill{display:block}
+@media(max-width:800px){
+ #analytics-view #rp-pick-chart{display:block;flex:1;min-height:41px}
+ #analytics-view #rp-tabs{display:none}
+ #analytics-view #rp-charts{gap:6px}
+ #analytics-view .rp-source,#analytics-view .rp-switch{width:100%}
+ #analytics-view .rp-source button{flex:auto}
+ #analytics-view .rp-range{display:grid;grid-template-columns:minmax(0,1fr) auto}
+ #rp-caption{grid-column:1/-1;margin:0}
+ #analytics-view .analytics-chart-header-actions{flex-wrap:wrap}
+ #analytics-view .analytics-kpi-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #analytics-view .analytics-kpi-card{min-width:0;padding:12px}
+ #analytics-view .analytics-kpi-value{font-size:1.3rem;overflow-wrap:anywhere}
+}
+@media(max-width:370px){
+ #analytics-view .rp-range {display:flex}
+}
+#analytics-view #rp-tools #rp-month{width:112px;padding-inline:4px}
+#rp-summary {font-size:13px;color:var(--text-secondary);margin:10px 0 0;line-height:1.55}
+#rp-summary:focus{outline:0}
+#analytics-view .analytics-chart-card-volume .analytics-chart-header{gap:8px}
+@media(max-width:800px) {
+ #analytics-view #rp-tools .rp-range {display:grid;grid-template-columns:1fr 1fr;gap:7px}
+ #analytics-view #rp-tools #rp-caption{font-size:11px}
+ #analytics-view .analytics-kpi-row .analytics-kpi-card{min-height:85px}
+ #analytics-view .analytics-intro{align-items:flex-start}
+}
+#analytics-view #rp-tools .rp-range{display:flex;align-items:center;gap:10px}
+#analytics-view #rp-tools #rp-month{width:185px;min-height:42px;padding-inline:12px;font-size:14px}
+@media(max-width:600px){#analytics-view #rp-tools #rp-month{flex:1} #rp-caption{display:none}}
 `;
+const STUDY_DATA = {
+ "TRND_20260701_7A_01": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "TREND #091",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1782890820000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0091",
+  "studentName": "Test Student",
+  "timestamp": 1782886320000
+ },
+ "TRND_20260702_9AOFFICE_02": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "TREND #093",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1782973440000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0093",
+  "studentName": "Test Student",
+  "timestamp": 1782970200000
+ },
+ "TRND_20260702_8A_01": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "TREND #092",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1782973740000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0092",
+  "studentName": "Test Student",
+  "timestamp": 1782972660000
+ },
+ "TRND_20260703_10A_01": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "TREND #094",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783058880000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0094",
+  "studentName": "Test Student",
+  "timestamp": 1783055460000
+ },
+ "TRND_20260703_11AMARANTH_02": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "TREND #095",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783060920000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0095",
+  "studentName": "Test Student",
+  "timestamp": 1783057620000
+ },
+ "TRND_20260703_12SAPPHIRE_03": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "TREND #096",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783062120000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0096",
+  "studentName": "Test Student",
+  "timestamp": 1783060020000
+ },
+ "TRND_20260704_9AOFFICE_03": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "TREND #099",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783142760000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0099",
+  "studentName": "Test Student",
+  "timestamp": 1783137780000
+ },
+ "TRND_20260704_8A_02": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "TREND #098",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783143120000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0098",
+  "studentName": "Test Student",
+  "timestamp": 1783139940000
+ },
+ "TRND_20260704_10A_04": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "TREND #100",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783143600000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0100",
+  "studentName": "Test Student",
+  "timestamp": 1783141260000
+ },
+ "TRND_20260704_7A_01": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "TREND #097",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783147620000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0097",
+  "studentName": "Test Student",
+  "timestamp": 1783145220000
+ },
+ "TRND_20260705_12SAPPHIRE_02": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "TREND #102",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783226460000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0102",
+  "studentName": "Test Student",
+  "timestamp": 1783225320000
+ },
+ "TRND_20260705_9AOFFICE_05": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "TREND #105",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783233000000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0105",
+  "studentName": "Test Student",
+  "timestamp": 1783230720000
+ },
+ "TRND_20260705_11AMARANTH_01": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "TREND #101",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783233300000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0101",
+  "studentName": "Test Student",
+  "timestamp": 1783231620000
+ },
+ "TRND_20260705_7A_03": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "TREND #103",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783236660000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0103",
+  "studentName": "Test Student",
+  "timestamp": 1783232100000
+ },
+ "TRND_20260705_8A_04": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "TREND #104",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783235100000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0104",
+  "studentName": "Test Student",
+  "timestamp": 1783232820000
+ },
+ "TRND_20260706_10A_01": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "TREND #106",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783324020000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0106",
+  "studentName": "Test Student",
+  "timestamp": 1783317840000
+ },
+ "TRND_20260707_11AMARANTH_01": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "TREND #107",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783403640000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0107",
+  "studentName": "Test Student",
+  "timestamp": 1783399440000
+ },
+ "TRND_20260707_12SAPPHIRE_02": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "TREND #108",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783406580000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0108",
+  "studentName": "Test Student",
+  "timestamp": 1783404480000
+ },
+ "TRND_20260708_8A_02": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "TREND #110",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783493040000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0110",
+  "studentName": "Test Student",
+  "timestamp": 1783490760000
+ },
+ "TRND_20260708_9AOFFICE_03": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "TREND #111",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783497120000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0111",
+  "studentName": "Test Student",
+  "timestamp": 1783491960000
+ },
+ "TRND_20260708_7A_01": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "TREND #109",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783497720000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0109",
+  "studentName": "Test Student",
+  "timestamp": 1783493280000
+ },
+ "TRND_20260709_7A_04": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "TREND #115",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783576380000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0115",
+  "studentName": "Test Student",
+  "timestamp": 1783570800000
+ },
+ "TRND_20260709_10A_01": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "TREND #112",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783572060000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0112",
+  "studentName": "Test Student",
+  "timestamp": 1783570980000
+ },
+ "TRND_20260709_11AMARANTH_02": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "TREND #113",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783576260000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0113",
+  "studentName": "Test Student",
+  "timestamp": 1783574100000
+ },
+ "TRND_20260709_12SAPPHIRE_03": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "TREND #114",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783580580000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0114",
+  "studentName": "Test Student",
+  "timestamp": 1783575660000
+ },
+ "TRND_20260710_10A_03": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "TREND #118",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783660380000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0118",
+  "studentName": "Test Student",
+  "timestamp": 1783656480000
+ },
+ "TRND_20260710_11AMARANTH_04": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "TREND #119",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783662780000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0119",
+  "studentName": "Test Student",
+  "timestamp": 1783657740000
+ },
+ "TRND_20260710_9AOFFICE_02": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "TREND #117",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783663260000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0117",
+  "studentName": "Test Student",
+  "timestamp": 1783659840000
+ },
+ "TRND_20260710_12SAPPHIRE_05": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "TREND #120",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783668720000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0120",
+  "studentName": "Test Student",
+  "timestamp": 1783664280000
+ },
+ "TRND_20260710_8A_01": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "TREND #116",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783665660000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0116",
+  "studentName": "Test Student",
+  "timestamp": 1783664640000
+ },
+ "TRND_20260711_7A_01": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "TREND #121",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783752420000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0121",
+  "studentName": "Test Student",
+  "timestamp": 1783751040000
+ },
+ "TRND_20260712_8A_01": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "TREND #122",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783836960000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0122",
+  "studentName": "Test Student",
+  "timestamp": 1783835040000
+ },
+ "TRND_20260712_9AOFFICE_02": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "TREND #123",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783841580000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0123",
+  "studentName": "Test Student",
+  "timestamp": 1783838100000
+ },
+ "TRND_20260713_12SAPPHIRE_03": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "TREND #126",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783924260000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0126",
+  "studentName": "Test Student",
+  "timestamp": 1783918320000
+ },
+ "TRND_20260713_10A_01": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "TREND #124",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783927200000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0124",
+  "studentName": "Test Student",
+  "timestamp": 1783924740000
+ },
+ "TRND_20260713_11AMARANTH_02": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "TREND #125",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1783927620000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0125",
+  "studentName": "Test Student",
+  "timestamp": 1783925160000
+ },
+ "TRND_20260714_7A_01": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "TREND #127",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784009100000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0127",
+  "studentName": "Test Student",
+  "timestamp": 1784005740000
+ },
+ "TRND_20260714_9AOFFICE_03": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "TREND #129",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784011620000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0129",
+  "studentName": "Test Student",
+  "timestamp": 1784005980000
+ },
+ "TRND_20260714_10A_04": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "TREND #130",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784009280000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0130",
+  "studentName": "Test Student",
+  "timestamp": 1784007420000
+ },
+ "TRND_20260714_8A_02": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "TREND #128",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784014920000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0128",
+  "studentName": "Test Student",
+  "timestamp": 1784011680000
+ },
+ "TRND_20260715_12SAPPHIRE_02": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "TREND #132",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784089680000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0132",
+  "studentName": "Test Student",
+  "timestamp": 1784088240000
+ },
+ "TRND_20260715_11AMARANTH_01": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "TREND #131",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784093700000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0131",
+  "studentName": "Test Student",
+  "timestamp": 1784089680000
+ },
+ "TRND_20260715_7A_03": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "TREND #133",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784095320000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0133",
+  "studentName": "Test Student",
+  "timestamp": 1784092440000
+ },
+ "TRND_20260715_9AOFFICE_05": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "TREND #135",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784096640000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0135",
+  "studentName": "Test Student",
+  "timestamp": 1784093220000
+ },
+ "TRND_20260715_8A_04": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "TREND #134",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784102820000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0134",
+  "studentName": "Test Student",
+  "timestamp": 1784098260000
+ },
+ "TRND_20260716_10A_01": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "TREND #136",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784182680000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0136",
+  "studentName": "Test Student",
+  "timestamp": 1784181480000
+ },
+ "TRND_20260717_11AMARANTH_01": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "TREND #137",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784269500000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0137",
+  "studentName": "Test Student",
+  "timestamp": 1784265660000
+ },
+ "TRND_20260717_12SAPPHIRE_02": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "TREND #138",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784273280000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0138",
+  "studentName": "Test Student",
+  "timestamp": 1784269380000
+ },
+ "TRND_20260718_9AOFFICE_03": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "TREND #141",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784353980000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0141",
+  "studentName": "Test Student",
+  "timestamp": 1784348400000
+ },
+ "TRND_20260718_8A_02": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "TREND #140",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784356440000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0140",
+  "studentName": "Test Student",
+  "timestamp": 1784353200000
+ },
+ "TRND_20260718_7A_01": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "TREND #139",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784355780000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0139",
+  "studentName": "Test Student",
+  "timestamp": 1784353500000
+ },
+ "TRND_20260719_12SAPPHIRE_03": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "TREND #144",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784444040000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0144",
+  "studentName": "Test Student",
+  "timestamp": 1784440860000
+ },
+ "TRND_20260719_10A_01": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "TREND #142",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784443380000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0142",
+  "studentName": "Test Student",
+  "timestamp": 1784441640000
+ },
+ "TRND_20260719_11AMARANTH_02": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "TREND #143",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784448120000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0143",
+  "studentName": "Test Student",
+  "timestamp": 1784441940000
+ },
+ "TRND_20260719_7A_04": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "TREND #145",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784450280000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0145",
+  "studentName": "Test Student",
+  "timestamp": 1784444220000
+ },
+ "TRND_20260720_10A_03": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "TREND #148",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784523900000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0148",
+  "studentName": "Test Student",
+  "timestamp": 1784522460000
+ },
+ "TRND_20260720_9AOFFICE_02": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "TREND #147",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784530020000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0147",
+  "studentName": "Test Student",
+  "timestamp": 1784525580000
+ },
+ "TRND_20260720_8A_01": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "TREND #146",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784531400000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0146",
+  "studentName": "Test Student",
+  "timestamp": 1784525820000
+ },
+ "TRND_20260720_11AMARANTH_04": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "TREND #149",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784528040000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0149",
+  "studentName": "Test Student",
+  "timestamp": 1784526540000
+ },
+ "TRND_20260720_12SAPPHIRE_05": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "TREND #150",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784535300000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0150",
+  "studentName": "Test Student",
+  "timestamp": 1784529120000
+ },
+ "TRND_20260721_7A_01": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "TREND #151",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784617920000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0151",
+  "studentName": "Test Student",
+  "timestamp": 1784613720000
+ },
+ "TRND_20260722_8A_01": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "TREND #152",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784702460000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0152",
+  "studentName": "Test Student",
+  "timestamp": 1784696640000
+ },
+ "TRND_20260722_9AOFFICE_02": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "TREND #153",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784704980000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0153",
+  "studentName": "Test Student",
+  "timestamp": 1784700540000
+ },
+ "TRND_20260723_11AMARANTH_02": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "TREND #155",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784789400000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0155",
+  "studentName": "Test Student",
+  "timestamp": 1784786340000
+ },
+ "TRND_20260723_12SAPPHIRE_03": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "TREND #156",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784790720000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0156",
+  "studentName": "Test Student",
+  "timestamp": 1784787720000
+ },
+ "TRND_20260723_10A_01": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "TREND #154",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784793120000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0154",
+  "studentName": "Test Student",
+  "timestamp": 1784788680000
+ },
+ "TRND_20260724_8A_02": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "TREND #158",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784869740000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0158",
+  "studentName": "Test Student",
+  "timestamp": 1784867640000
+ },
+ "TRND_20260724_7A_01": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "TREND #157",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784874120000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0157",
+  "studentName": "Test Student",
+  "timestamp": 1784870880000
+ },
+ "TRND_20260724_9AOFFICE_03": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "TREND #159",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784879400000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0159",
+  "studentName": "Test Student",
+  "timestamp": 1784873160000
+ },
+ "TRND_20260724_10A_04": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "TREND #160",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784874540000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0160",
+  "studentName": "Test Student",
+  "timestamp": 1784873640000
+ },
+ "TRND_20260725_8A_04": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "TREND #164",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784959680000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0164",
+  "studentName": "Test Student",
+  "timestamp": 1784953500000
+ },
+ "TRND_20260725_9AOFFICE_05": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "TREND #165",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784956560000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0165",
+  "studentName": "Test Student",
+  "timestamp": 1784955660000
+ },
+ "TRND_20260725_12SAPPHIRE_02": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "TREND #162",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784962260000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0162",
+  "studentName": "Test Student",
+  "timestamp": 1784957280000
+ },
+ "TRND_20260725_7A_03": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "TREND #163",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784961060000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0163",
+  "studentName": "Test Student",
+  "timestamp": 1784959860000
+ },
+ "TRND_20260725_11AMARANTH_01": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "TREND #161",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1784966160000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0161",
+  "studentName": "Test Student",
+  "timestamp": 1784960220000
+ },
+ "TRND_20260726_10A_01": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "TREND #166",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1785049860000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0166",
+  "studentName": "Test Student",
+  "timestamp": 1785048540000
+ },
+ "TRND_20260727_12SAPPHIRE_02": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "TREND #168",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1785131820000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0168",
+  "studentName": "Test Student",
+  "timestamp": 1785130860000
+ },
+ "TRND_20260727_11AMARANTH_01": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "TREND #167",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1785136560000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0167",
+  "studentName": "Test Student",
+  "timestamp": 1785133020000
+ },
+ "TRND_20260728_7A_01": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "TREND #169",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1785218880000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0169",
+  "studentName": "Test Student",
+  "timestamp": 1785216720000
+ },
+ "TRND_20260728_8A_02": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "TREND #170",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1785223980000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0170",
+  "studentName": "Test Student",
+  "timestamp": 1785221160000
+ },
+ "TRND_20260728_9AOFFICE_03": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "TREND #171",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1785227880000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0171",
+  "studentName": "Test Student",
+  "timestamp": 1785221940000
+ },
+ "TRND_20260729_7A_04": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "TREND #175",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1785300300000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0175",
+  "studentName": "Test Student",
+  "timestamp": 1785298080000
+ },
+ "TRND_20260729_10A_01": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "TREND #172",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1785301680000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0172",
+  "studentName": "Test Student",
+  "timestamp": 1785298800000
+ },
+ "TRND_20260729_11AMARANTH_02": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "TREND #173",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1785304200000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0173",
+  "studentName": "Test Student",
+  "timestamp": 1785300300000
+ },
+ "TRND_20260729_12SAPPHIRE_03": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "TREND #174",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1785307200000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0174",
+  "studentName": "Test Student",
+  "timestamp": 1785303780000
+ },
+ "TRND_20260730_12SAPPHIRE_05": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "TREND #180",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1785389040000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0180",
+  "studentName": "Test Student",
+  "timestamp": 1785386340000
+ },
+ "TRND_20260730_10A_03": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "TREND #178",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1785393060000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0178",
+  "studentName": "Test Student",
+  "timestamp": 1785389100000
+ },
+ "TRND_20260730_11AMARANTH_04": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "TREND #179",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1785393300000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0179",
+  "studentName": "Test Student",
+  "timestamp": 1785390540000
+ },
+ "TRND_20260730_8A_01": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "TREND #176",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1785394320000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0176",
+  "studentName": "Test Student",
+  "timestamp": 1785390540000
+ },
+ "TRND_20260730_9AOFFICE_02": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "TREND #177",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1785397080000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0177",
+  "studentName": "Test Student",
+  "timestamp": 1785394320000
+ },
+ "TRND_20260731_7A_01": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "TREND #181",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-trend-data",
+  "resolvedAt": 1785482580000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "TREND-STU-0181",
+  "studentName": "Test Student",
+  "timestamp": 1785477360000
+ },
+ "RAND_20260801_10A_01": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "RAND #032",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1785549000000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0032",
+  "studentName": "Test Student",
+  "timestamp": 1785542400000
+ },
+ "RAND_20260801_8A_01": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "RAND #064",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1785566760000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0064",
+  "studentName": "Test Student",
+  "timestamp": 1785566400000
+ },
+ "RAND_20260802_12SAPPHIRE_01": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "RAND #133",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1785658440000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0133",
+  "studentName": "Test Student",
+  "timestamp": 1785653400000
+ },
+ "RAND_20260803_8A_01": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "RAND #038",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1785719700000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0038",
+  "studentName": "Test Student",
+  "timestamp": 1785713940000
+ },
+ "RAND_20260803_9AOFFICE_01": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "RAND #003",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1785724740000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0003",
+  "studentName": "Test Student",
+  "timestamp": 1785720420000
+ },
+ "RAND_20260803_9AOFFICE_02": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "RAND #029",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1785735000000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0029",
+  "studentName": "Test Student",
+  "timestamp": 1785731340000
+ },
+ "RAND_20260804_11AMARANTH_02": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "RAND #172",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1785801120000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0172",
+  "studentName": "Test Student",
+  "timestamp": 1785800340000
+ },
+ "RAND_20260804_12SAPPHIRE_01": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "RAND #018",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1785804000000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0018",
+  "studentName": "Test Student",
+  "timestamp": 1785801480000
+ },
+ "RAND_20260804_9AOFFICE_01": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "RAND #024",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1785805440000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0024",
+  "studentName": "Test Student",
+  "timestamp": 1785803940000
+ },
+ "RAND_20260804_9AOFFICE_02": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "RAND #145",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1785811020000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0145",
+  "studentName": "Test Student",
+  "timestamp": 1785807900000
+ },
+ "RAND_20260804_11AMARANTH_01": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "RAND #039",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1785821640000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0039",
+  "studentName": "Test Student",
+  "timestamp": 1785815820000
+ },
+ "RAND_20260804_12SAPPHIRE_02": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "RAND #103",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1785826560000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0103",
+  "studentName": "Test Student",
+  "timestamp": 1785819660000
+ },
+ "RAND_20260804_10A_01": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "RAND #067",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1785828600000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0067",
+  "studentName": "Test Student",
+  "timestamp": 1785823380000
+ },
+ "RAND_20260806_11AMARANTH_01": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "RAND #006",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1785979140000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0006",
+  "studentName": "Test Student",
+  "timestamp": 1785973020000
+ },
+ "RAND_20260806_11AMARANTH_02": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "RAND #079",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1785990720000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0079",
+  "studentName": "Test Student",
+  "timestamp": 1785985200000
+ },
+ "RAND_20260806_7A_01": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "RAND #087",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1785989820000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0087",
+  "studentName": "Test Student",
+  "timestamp": 1785985860000
+ },
+ "RAND_20260807_9AOFFICE_01": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "RAND #002",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1786071660000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0002",
+  "studentName": "Test Student",
+  "timestamp": 1786067460000
+ },
+ "RAND_20260807_12SAPPHIRE_01": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "RAND #179",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1786073340000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0179",
+  "studentName": "Test Student",
+  "timestamp": 1786072380000
+ },
+ "RAND_20260807_10A_01": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "RAND #146",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1786077900000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0146",
+  "studentName": "Test Student",
+  "timestamp": 1786075500000
+ },
+ "RAND_20260808_12SAPPHIRE_01": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "RAND #104",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1786157040000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0104",
+  "studentName": "Test Student",
+  "timestamp": 1786151160000
+ },
+ "RAND_20260809_8A_01": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "RAND #069",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1786246140000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0069",
+  "studentName": "Test Student",
+  "timestamp": 1786243200000
+ },
+ "RAND_20260809_9AOFFICE_01": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "RAND #085",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1786266060000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0085",
+  "studentName": "Test Student",
+  "timestamp": 1786261500000
+ },
+ "RAND_20260810_10A_01": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "RAND #125",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1786331940000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0125",
+  "studentName": "Test Student",
+  "timestamp": 1786325580000
+ },
+ "RAND_20260810_12SAPPHIRE_01": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "RAND #078",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1786332300000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0078",
+  "studentName": "Test Student",
+  "timestamp": 1786328280000
+ },
+ "RAND_20260810_8A_01": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "RAND #013",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1786333380000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0013",
+  "studentName": "Test Student",
+  "timestamp": 1786328400000
+ },
+ "RAND_20260810_8A_02": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "RAND #174",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1786343400000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0174",
+  "studentName": "Test Student",
+  "timestamp": 1786337580000
+ },
+ "RAND_20260811_9AOFFICE_01": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "RAND #102",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1786425900000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0102",
+  "studentName": "Test Student",
+  "timestamp": 1786425180000
+ },
+ "RAND_20260812_8A_01": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "RAND #030",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1786498680000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0030",
+  "studentName": "Test Student",
+  "timestamp": 1786492740000
+ },
+ "RAND_20260812_10A_02": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "RAND #150",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1786519740000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0150",
+  "studentName": "Test Student",
+  "timestamp": 1786513500000
+ },
+ "RAND_20260812_10A_01": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "RAND #054",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1786515540000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0054",
+  "studentName": "Test Student",
+  "timestamp": 1786514160000
+ },
+ "RAND_20260813_10A_01": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "RAND #022",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1786594740000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0022",
+  "studentName": "Test Student",
+  "timestamp": 1786591320000
+ },
+ "RAND_20260813_11AMARANTH_01": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "RAND #077",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1786597080000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0077",
+  "studentName": "Test Student",
+  "timestamp": 1786594680000
+ },
+ "RAND_20260815_9AOFFICE_01": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "RAND #100",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1786769520000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0100",
+  "studentName": "Test Student",
+  "timestamp": 1786762800000
+ },
+ "RAND_20260815_8A_01": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "RAND #155",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1786771260000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0155",
+  "studentName": "Test Student",
+  "timestamp": 1786765800000
+ },
+ "RAND_20260816_9AOFFICE_01": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "RAND #033",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1786847940000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0033",
+  "studentName": "Test Student",
+  "timestamp": 1786841700000
+ },
+ "RAND_20260816_8A_01": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "RAND #053",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1786858020000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0053",
+  "studentName": "Test Student",
+  "timestamp": 1786851840000
+ },
+ "RAND_20260817_12SAPPHIRE_01": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "RAND #151",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1786937100000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0151",
+  "studentName": "Test Student",
+  "timestamp": 1786931820000
+ },
+ "RAND_20260817_11AMARANTH_01": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "RAND #056",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1786937340000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0056",
+  "studentName": "Test Student",
+  "timestamp": 1786934520000
+ },
+ "RAND_20260818_11AMARANTH_01": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "RAND #081",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787021040000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0081",
+  "studentName": "Test Student",
+  "timestamp": 1787014980000
+ },
+ "RAND_20260819_7A_02": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "RAND #028",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787102520000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0028",
+  "studentName": "Test Student",
+  "timestamp": 1787098020000
+ },
+ "RAND_20260819_7A_04": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "RAND #094",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787100540000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0094",
+  "studentName": "Test Student",
+  "timestamp": 1787098260000
+ },
+ "RAND_20260819_7A_01": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "RAND #015",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787108100000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0015",
+  "studentName": "Test Student",
+  "timestamp": 1787101800000
+ },
+ "RAND_20260819_7A_03": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "RAND #044",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787111880000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0044",
+  "studentName": "Test Student",
+  "timestamp": 1787104920000
+ },
+ "RAND_20260820_7A_02": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "RAND #153",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787195640000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0153",
+  "studentName": "Test Student",
+  "timestamp": 1787191740000
+ },
+ "RAND_20260820_11AMARANTH_01": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "RAND #114",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787203680000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0114",
+  "studentName": "Test Student",
+  "timestamp": 1787200920000
+ },
+ "RAND_20260820_12SAPPHIRE_01": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "RAND #107",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787208360000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0107",
+  "studentName": "Test Student",
+  "timestamp": 1787203800000
+ },
+ "RAND_20260820_9AOFFICE_01": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "RAND #126",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787209740000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0126",
+  "studentName": "Test Student",
+  "timestamp": 1787203980000
+ },
+ "RAND_20260820_7A_01": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "RAND #123",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787216340000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0123",
+  "studentName": "Test Student",
+  "timestamp": 1787212260000
+ },
+ "RAND_20260821_12SAPPHIRE_02": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "RAND #171",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787281500000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0171",
+  "studentName": "Test Student",
+  "timestamp": 1787280360000
+ },
+ "RAND_20260821_8A_01": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "RAND #066",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787290740000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0066",
+  "studentName": "Test Student",
+  "timestamp": 1787288460000
+ },
+ "RAND_20260821_12SAPPHIRE_01": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "RAND #075",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787295420000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0075",
+  "studentName": "Test Student",
+  "timestamp": 1787292300000
+ },
+ "RAND_20260821_10A_01": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "RAND #062",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787299920000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0062",
+  "studentName": "Test Student",
+  "timestamp": 1787293860000
+ },
+ "RAND_20260821_11AMARANTH_01": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "RAND #135",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787298360000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0135",
+  "studentName": "Test Student",
+  "timestamp": 1787297220000
+ },
+ "RAND_20260822_7A_02": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "RAND #076",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787372820000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0076",
+  "studentName": "Test Student",
+  "timestamp": 1787366520000
+ },
+ "RAND_20260822_8A_01": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "RAND #105",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787373120000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0105",
+  "studentName": "Test Student",
+  "timestamp": 1787372460000
+ },
+ "RAND_20260822_7A_01": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "RAND #020",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787388120000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0020",
+  "studentName": "Test Student",
+  "timestamp": 1787385180000
+ },
+ "RAND_20260823_12SAPPHIRE_01": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "RAND #005",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787465880000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0005",
+  "studentName": "Test Student",
+  "timestamp": 1787461380000
+ },
+ "RAND_20260823_11AMARANTH_01": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "RAND #026",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787469180000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0026",
+  "studentName": "Test Student",
+  "timestamp": 1787463960000
+ },
+ "RAND_20260823_11AMARANTH_02": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "RAND #086",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787470860000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0086",
+  "studentName": "Test Student",
+  "timestamp": 1787465400000
+ },
+ "RAND_20260823_7A_01": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "RAND #049",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787472240000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0049",
+  "studentName": "Test Student",
+  "timestamp": 1787465520000
+ },
+ "RAND_20260823_11AMARANTH_03": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "RAND #170",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787472300000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0170",
+  "studentName": "Test Student",
+  "timestamp": 1787470140000
+ },
+ "RAND_20260824_11AMARANTH_01": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "RAND #156",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787534820000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0156",
+  "studentName": "Test Student",
+  "timestamp": 1787533800000
+ },
+ "RAND_20260824_7A_01": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "RAND #082",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787553960000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0082",
+  "studentName": "Test Student",
+  "timestamp": 1787547540000
+ },
+ "RAND_20260824_10A_01": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "RAND #040",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787551080000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0040",
+  "studentName": "Test Student",
+  "timestamp": 1787549040000
+ },
+ "RAND_20260824_12SAPPHIRE_01": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "RAND #072",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787554140000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0072",
+  "studentName": "Test Student",
+  "timestamp": 1787552280000
+ },
+ "RAND_20260825_12SAPPHIRE_01": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "RAND #043",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787629260000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0043",
+  "studentName": "Test Student",
+  "timestamp": 1787624280000
+ },
+ "RAND_20260825_11AMARANTH_01": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "RAND #091",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787628780000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0091",
+  "studentName": "Test Student",
+  "timestamp": 1787625780000
+ },
+ "RAND_20260825_7A_01": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "RAND #134",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787635860000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0134",
+  "studentName": "Test Student",
+  "timestamp": 1787633700000
+ },
+ "RAND_20260825_10A_01": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "RAND #058",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787641800000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0058",
+  "studentName": "Test Student",
+  "timestamp": 1787635500000
+ },
+ "RAND_20260826_10A_01": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "RAND #120",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787719320000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0120",
+  "studentName": "Test Student",
+  "timestamp": 1787712480000
+ },
+ "RAND_20260826_8A_01": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "RAND #113",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787727960000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0113",
+  "studentName": "Test Student",
+  "timestamp": 1787724240000
+ },
+ "RAND_20260826_12SAPPHIRE_01": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "RAND #178",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787726940000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0178",
+  "studentName": "Test Student",
+  "timestamp": 1787725380000
+ },
+ "RAND_20260827_8A_01": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "RAND #164",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787801040000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0164",
+  "studentName": "Test Student",
+  "timestamp": 1787797560000
+ },
+ "RAND_20260827_9AOFFICE_01": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "RAND #180",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787803140000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0180",
+  "studentName": "Test Student",
+  "timestamp": 1787797800000
+ },
+ "RAND_20260827_12SAPPHIRE_01": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "RAND #169",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787805000000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0169",
+  "studentName": "Test Student",
+  "timestamp": 1787801520000
+ },
+ "RAND_20260827_7A_01": {
+  "classroom": "7-A",
+  "facilityId": "left-7a",
+  "grade": 7,
+  "incidentNumber": "RAND #175",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787812080000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0175",
+  "studentName": "Test Student",
+  "timestamp": 1787805780000
+ },
+ "RAND_20260828_12SAPPHIRE_01": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "RAND #036",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787886420000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0036",
+  "studentName": "Test Student",
+  "timestamp": 1787885580000
+ },
+ "RAND_20260829_9AOFFICE_01": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "RAND #042",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787974320000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0042",
+  "studentName": "Test Student",
+  "timestamp": 1787967720000
+ },
+ "RAND_20260829_9AOFFICE_02": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "RAND #073",
+  "incidentType": "Fire/Smoke",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787984340000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0073",
+  "studentName": "Test Student",
+  "timestamp": 1787981100000
+ },
+ "RAND_20260829_10A_01": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "RAND #080",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787991660000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0080",
+  "studentName": "Test Student",
+  "timestamp": 1787985900000
+ },
+ "RAND_20260829_8A_01": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "RAND #090",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1787992320000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0090",
+  "studentName": "Test Student",
+  "timestamp": 1787988660000
+ },
+ "RAND_20260830_11AMARANTH_01": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "RAND #035",
+  "incidentType": "Security",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1788049620000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0035",
+  "studentName": "Test Student",
+  "timestamp": 1788049140000
+ },
+ "RAND_20260830_9AOFFICE_01": {
+  "classroom": "9-A OFFICE",
+  "facilityId": "bottom-9a",
+  "grade": 9,
+  "incidentNumber": "RAND #010",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1788069420000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0010",
+  "studentName": "Test Student",
+  "timestamp": 1788065280000
+ },
+ "RAND_20260831_12SAPPHIRE_01": {
+  "classroom": "12-SAPPHIRE",
+  "facilityId": "shs1-sapphire",
+  "grade": 12,
+  "incidentNumber": "RAND #173",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1788141300000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0173",
+  "studentName": "Test Student",
+  "timestamp": 1788136920000
+ },
+ "RAND_20260831_8A_01": {
+  "classroom": "8-A",
+  "facilityId": "right-8a",
+  "grade": 8,
+  "incidentNumber": "RAND #070",
+  "incidentType": "Accident",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1788144720000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0070",
+  "studentName": "Test Student",
+  "timestamp": 1788142260000
+ },
+ "RAND_20260831_11AMARANTH_01": {
+  "classroom": "11-AMARANTH",
+  "facilityId": "shs1-amaranth",
+  "grade": 11,
+  "incidentNumber": "RAND #106",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1788150120000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0106",
+  "studentName": "Test Student",
+  "timestamp": 1788148500000
+ },
+ "RAND_20260831_10A_02": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "RAND #121",
+  "incidentType": "Other",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1788159000000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0121",
+  "studentName": "Test Student",
+  "timestamp": 1788156540000
+ },
+ "RAND_20260831_10A_01": {
+  "classroom": "10-A",
+  "facilityId": "bottom-10a",
+  "grade": 10,
+  "incidentNumber": "RAND #117",
+  "incidentType": "Medical",
+  "isTestData": true,
+  "locationOverridden": false,
+  "reportedVia": "seed-script-random-data",
+  "resolvedAt": 1788165720000,
+  "roomWide": false,
+  "status": "Resolved",
+  "studentId": "RAND-STU-0117",
+  "studentName": "Test Student",
+  "timestamp": 1788163020000
+ }
+};
+// No automatic database writes. Only explicitly approved, resolved test history
+// is publishable. Never import personal identifiers, notes or arbitrary HTML.
+const bundled = readPreview(JSON.stringify({incidents:STUDY_DATA}),"July & August 2026");
+let publishing = false;
+function safeReport(row) {
+    if (!row.isTestData || row.status !== "Resolved" ||
+        !Number.isSafeInteger(row.resolvedAt) || row.resolvedAt < row.timestamp ||
+        row.resolvedAt > Date.now() || row.timestamp > Date.now() ||
+        !/^[A-Za-z0-9_-]{1,100}$/.test(row.key) ||
+        !/^[A-Za-z0-9 #_-]{1,52}$/.test(row.incidentNumber || "") ||
+        !/^[A-Za-z0-9 .()_/-]{1,54}$/.test(row.incidentType || "")) return null;
+    const room = SCHOOL_FACILITIES.find(f => f.name === row.classroom && (!row.facilityId || row.facilityId === f.id));
+    if (!room) return null;
+    const result = {incidentNumber: "TEST · "+row.incidentNumber.replace(/^TEST · /,""),
+        classroom:room.name,facilityId:room.id,timestamp:row.timestamp,
+        incidentType:row.incidentType, status:"Resolved", resolvedAt:row.resolvedAt,
+        roomWide:false, isTestData:true, reportedVia:"analytics-study", studentName:"Test Student"};
+    if (Number.isInteger(row.grade) && row.grade>=7 && row.grade<=12) result.grade=row.grade;
+    return result;
+}
+function shareable(source) {
+    return source?.simulated && source.rows.length<=1000 && source.rows.every(r => safeReport(r));
+}
+function historySignature(r) {
+    return JSON.stringify([r.timestamp,r.classroom,r.incidentType,r.resolvedAt,r.status,r.isTestData]);
+}
+function updateBadges() {
+    const tests = incidents.filter(r=>r.isTestData===true).length;
+    for (const id of ["command-center-view","dashboard-view","incident-log-view"]) {
+        const view = byId(id);
+        if(!view) continue;
+        let note=view.querySelector(".study-count");
+        if (!note) {
+            note=document.createElement("div");note.className="study-count";view.prepend(note);
+        }
+        note.hidden=!tests;
+        note.textContent="History includes "+tests+" simulated reports";
+    }
+}
+async function publishStudy() {
+    const source = filePreview, msg = byId("rp-message");
+    if (publishing || !shareable(source)) return;
+    const auth = getAuth(firebaseApp), user=auth.currentUser;
+    if (!user || !navigator.onLine) {msg.textContent="Connect to the internet and sign in as an administrator to save.";return;}
+    publishing=true;
+    const lock = [...document.querySelectorAll("#rp-open,#rp-return,#rp-study,#rp-save,#rp-file")];
+    lock.forEach(b=>b.disabled=true);
+    let added=0, skipped=0, conflicts=0, failed=0;
+    try {
+        msg.textContent="Checking administrator access…";
+        if (!(await get(ref(database,"admins/"+user.uid))).exists() || auth.currentUser?.uid !== user.uid)
+            throw Error("Administrator access required.");
+        const data = (await get(incidentsRootRef)).val() || {};
+        const seen = new Set(Object.values(data).map(historySignature));
+        const work=[];
+        for (const row of source.rows) {
+            const record=safeReport(row), signature=historySignature(record);
+            if (seen.has(signature)) {skipped++;continue;}
+            if (Object.hasOwn(data,row.key)) {conflicts++;continue;}
+            seen.add(signature);
+            work.push({key:row.key,record});
+        }
+        if (!work.length) {
+            msg.textContent=skipped+" already saved · "+conflicts+" conflicting IDs skipped. No changes made.";
+            return;
+        }
+        if (!confirm("Save "+work.length+" simulated reports to the shared incident history?\n\nThis includes the entire dataset, regardless of the current date filter. All admins will see them in the incident log and totals. They will be marked TEST and Resolved. No existing record will be replaced.\n\n"+skipped+" duplicates and "+conflicts+" conflicting IDs will be skipped.")) {
+            msg.textContent="Save cancelled. Your preview is unchanged.";return;
+        }
+        for (let i=0; i<work.length; i+=10) {
+            if (auth.currentUser?.uid!==user.uid || failed || !navigator.onLine) break;
+            msg.textContent="Saving history · "+i+" of "+work.length;
+            await Promise.all(work.slice(i,i+10).map(async ({key,record})=>{
+                try {
+                    // A concurrent insert at the same key aborts instead of overwriting it.
+                    const result=await runTransaction(ref(database,"incidents/"+key),
+                        existing=>existing===null ? record : undefined,{applyLocally:false});
+                    if (result.committed) added++;
+                    else if (result.snapshot.val() && historySignature(result.snapshot.val())===historySignature(record)) skipped++;
+                    else conflicts++;
+                } catch { failed++; }
+            }));
+        }
+        const remaining=source.rows.length-added-skipped-conflicts;
+        if (!remaining && !conflicts) {
+            const prior=selectedRange;
+            changeSource(null);
+            if(prior) setRange(prior);
+        }
+        msg.textContent=added+" saved · "+skipped+" already present · "+conflicts+" conflicting IDs skipped."+
+            (remaining ? " "+remaining+" unsaved. Check access and connection, then retry." : "");
+    } catch {msg.textContent="Could not verify administrator access or read Firebase. Check your connection and permissions.";}
+    finally {publishing=false;lock.forEach(b=>b.disabled=false);}
+}
+function applyGreeting() {
+    const user = getAuth(firebaseApp).currentUser;
+    const given = user?.displayName?.trim().split(/\s+/)[0] || "";
+    const first = /^[\p{L}’'-]{1,18}$/u.test(given) && given.toLowerCase()!==user?.email?.split("@")[0]?.toLowerCase() ? given : "Admin";
+    document.documentElement.dataset.adminName=first;
+    if(byId("sidebar-account-email")) byId("sidebar-account-email").textContent="Administrator";
+    if(byId("admin-account-meta")) byId("admin-account-meta").textContent="Administrator";
+    const el=byId("greeting-text");
+    if (el) el.textContent=el.textContent.split(",")[0]+", "+first;
+}
+const chartNames = [
+    ["volume","Volume","Daily report counts for the selected month."],
+    ["active-resolved","Status","The current status of reports grouped by when they were filed."],
+    ["classroom","Classrooms","The five classrooms with the most reports. Offices and other facilities are excluded."],
+    ["resolution","Resolution","How long resolved reports took to close, grouped by elapsed time."],
+    ["timeofday","Time of day","When reports came in, using Philippine time."],
+    ["section-risk","Sections","The eight sections with the highest combined count of incidents and violations."],
+];
+let focusChart="all";
+function selectChart(key) {
+    if (filePreview && key==="section-risk") key="all";
+    focusChart=key;
+
+    const pick=byId("rp-pick-chart");
+    pick.querySelector('[value="section-risk"]').disabled=!!filePreview;
+    pick.value=key;
+    const view=byId("analytics-view");
+    view.classList.toggle("one-chart",key!=="all");
+    for(const [id] of chartNames) {
+        const el=byId("chart-"+id).closest(".analytics-chart-card");
+        el.classList.toggle("rp-muted",(key!=="all" && key!==id) || (!!filePreview && id==="section-risk"));
+    }
+    for(const b of byId("rp-tabs").querySelectorAll("button")) {
+        b.setAttribute("aria-pressed",String(b.dataset.chart===key));
+        b.hidden = b.dataset.chart==="section-risk" && !!filePreview;
+    }
+    byId("rp-explain").textContent=chartNames.filter(([id])=>key===id || (key==="all" && (!filePreview || id!=="section-risk"))).map(([,label,guide])=>label+" — "+guide).join("\n");
+    requestAnimationFrame(()=>{for(const [id] of chartNames) {
+        const el=byId("chart-"+id);
+        if (el.offsetWidth && window.Chart) Chart.getChart(el)?.resize();
+    }});
+}
+function monthlyText(rows,heading,tests) {
+    if(!rows.length) return "No reports for "+heading+" in this dataset.";
+    const k=computeKpis(rows);
+    const days=new Map();
+    for(const r of rows) {
+        const day=asDay(r.timestamp);
+        days.set(day,(days.get(day)||0)+1);
+    }
+    const peak=Math.max(...days.values());
+    const busy=[...days].filter(([,n])=>n===peak);
+    const count=k.total+(tests===k.total?" simulated":"")+(k.total===1?" report":" reports");
+    const overview=heading+" had "+count+", with "+k.resolved+" resolved and "+k.active+" active.";
+    if (days.size===1) return overview;
+    return overview+" "+(busy.length===1 ? phLabel(busy[0][0],{month:"short",day:"numeric"})+" was busiest with "+peak+" reports." :
+        busy.length+" days shared the peak of "+peak+" reports per day.");
+}
+function describeSeries(rows) {
+    const out=byId("rp-readout");
+    if(!rows.length) {out.textContent="No reports in this period.";return;}
+    const volume=buildVolumeSeries(rows,currentPeriod);
+    const peak=Math.max(...volume.data);
+    const ties=volume.data.filter(n=>n===peak).length;
+    const label=volume.labels[volume.data.indexOf(peak)];
+    const time=buildTimeOfDaySeries(rows);
+    const hour=Math.max(...time.data);
+    out.textContent=(volume.labels.length>1 ? "Peak on "+label+" with "+peak+" report"+(peak===1?"":"s")+(ties>1?" (tied across "+ties+" periods)":"")+". " : "")+
+        time.labels[time.data.indexOf(hour)]+" accounted for "+hour+" of "+rows.length+" reports.";
+}
+// Show all twelve choices, including months with no records.
+function drawCalendar(source) {
+    const key=chartRange.from.slice(0,7);
+    const picker=byId("rp-month");
+    const year=Number(currentMonth().slice(0,4));
+    const years=new Set([year,year-1,+key.slice(0,4)]);
+    for(const row of source) years.add(new Date(Number(row.timestamp)+PH).getUTCFullYear());
+    const sorted=[...years].sort((a,b)=>b-a);
+    if(picker.dataset.years!==sorted.join(",")){
+        picker.replaceChildren();
+        for(const y of sorted) {
+            for(let m=1;m<=12;m++){
+                const value=y+"-"+String(m).padStart(2,"0");
+                picker.add(new Option(monthName(value),value));
+            }
+        }
+        picker.dataset.years=sorted.join(",");
+    }
+    picker.value=key;
+}
+
+function createToolbar() {
+    const el=byId("rp-tools");
+    el.innerHTML=`
+    <div class="rp-source">
+      <div class="rp-switch">
+        <button type="button" id="rp-return">Live data</button>
+        <button type="button" id="rp-study">July &amp; August 2026</button>
+      </div>
+      <input type="file" id="rp-file" accept=".json,application/json" hidden>
+      <button type="button" id="rp-open" title="Choose or drop a JSON file">Import JSON</button>
+      <button type="button" id="rp-save" hidden>Save to website</button>
+    </div>
+    <div class="rp-range">
+      <label for="rp-month">Month</label>
+      <select id="rp-month" aria-label="Month"></select>
+      <span id="rp-caption"></span>
+    </div>
+    <p id="rp-summary" tabindex="-1" aria-live="polite"></p>
+    <div id="rp-message" role="status"></div>`;
+    const view=byId("analytics-view");
+    const intro=view.querySelector(".analytics-intro");
+    intro.querySelector("h2").textContent="Analytics";
+    intro.querySelector("p").id="rp-source-label";
+    byId("btn-analytics-refresh").hidden=true;
+    intro.append(el.querySelector(".rp-source"));
+    const nav=document.createElement("div");
+    nav.id="rp-charts";
+    nav.innerHTML='<select id="rp-pick-chart" aria-label="Choose chart"></select><div id="rp-tabs" role="group" aria-label="Show chart"></div><button type="button" id="rp-guide" aria-expanded="false">Chart guide</button><div id="rp-notes" hidden><strong id="rp-readout"></strong><div id="rp-explain"></div></div>';
+    view.querySelector(".analytics-kpi-row").after(nav);
+    for(const [id,label] of [["all","Overview"],...chartNames]){
+        const b=document.createElement("button");
+        b.type="button";b.dataset.chart=id;b.textContent=label;b.onclick=()=>selectChart(id);
+        byId("rp-tabs").append(b);
+        byId("rp-pick-chart").add(new Option("Chart · "+label,id));
+    }
+    byId("rp-pick-chart").onchange=e=>selectChart(e.target.value);
+    for(const [id,panel] of [["rp-guide","rp-notes"]]) {
+        byId(id).onclick=()=>{byId(panel).hidden=!byId(panel).hidden;byId(id).setAttribute("aria-expanded",String(!byId(panel).hidden));};
+    }
+
+    byId("rp-study").onclick=()=>changeSource(bundled);
+    byId("rp-save").onclick=publishStudy;
+    byId("rp-study").title="Open 179 simulated reports";
+}
 
 function readPreview(raw, name) {
     const value = JSON.parse(raw.replace(/^\uFEFF/,""));
     const records = value?.incidents ?? value;
     if (!records || typeof records !== "object") throw Error("Choose incident JSON.");
-    const rows = Object.values(records);
+    const rows = Object.entries(records).map(([key,r])=>({...r,key}));
     if (!rows.length || rows.length>20000) throw Error("Choose a file with 1 to 20,000 incidents.");
     // Reject partial imports rather than silently changing the totals.
     if (!rows.every(r => r && Number.isSafeInteger(r.timestamp) &&
@@ -1316,22 +4354,25 @@ function readPreview(raw, name) {
     return {rows, name, simulated:rows.every(r => r.isTestData === true)};
 }
 function setRange(range) {
-    byId("rp-message").textContent = "";
+    if(!publishing) byId("rp-message").textContent = "";
     selectedRange = range;
     refreshAnalytics();
 }
 function chooseMonth(key) {
-    if (!key) return setRange(null);
-    setRange({from:key+"-01", to:iso(monthStart(key,1)-DAY)});
+    if(!key) return;
+    byId("rp-list").open=false;
+    setRange(calendarMonth(key));
 }
 function changeSource(next) {
     fileRequest++;
-    filePreview = next;
-    currentPeriod = "daily";
-    setRange(null);
+    filePreview=next;
+    currentPeriod="daily";
+    const key=next ? next.rows.map(r=>asDay(r.timestamp).slice(0,7)).sort()[0] : currentMonth();
+    chooseMonth(key);
 }
 
 async function openFiles(files) {
+    if (publishing) return;
     const serial = ++fileRequest;
     let next;
     try {
@@ -1345,46 +4386,31 @@ async function openFiles(files) {
     if (serial === fileRequest) changeSource(next);
 }
 
-function renderTools(rows, months, span) {
+function renderTools(rows,source) {
     const view = byId("analytics-view");
     view.classList.toggle("rp-file", !!filePreview);
-    view.classList.toggle("rp-restricted", !!(filePreview || selectedRange));
-    byId("rp-source-label").textContent = filePreview ?
-        (filePreview.simulated ? "Simulated data" : "File preview")+" · "+filePreview.name+" · Local only" : liveState;
-    byId("rp-return").hidden = !filePreview;
-    const {from,to} = chartRange;
-    const whole = from.endsWith("-01") && midnight(to) === monthStart(from,1)-DAY;
-    const key = selectedRange ? (whole ? from.slice(0,7) : "custom") : "";
-    if (whole) months.add(from.slice(0,7));
-    const values = [...months].sort();
-    const picker = byId("rp-month");
-    const signature = values.join(",") + (key === "custom" ? "*" : "");
-    if (picker.dataset.options !== signature) {
-        picker.dataset.options = signature;
-        picker.replaceChildren(new Option("All dates",""));
-        if (key === "custom") picker.add(new Option("Custom dates","custom",false,true));
-        for(const m of values) picker.add(new Option(monthName(m),m));
-        byId("rp-shortcuts").replaceChildren();
-        if (values.length <= 4) for (const m of values) {
-            const b = document.createElement("button");
-            b.type = "button";
-            b.textContent = monthName(m);
-            b.dataset.month = m;
-            b.onclick = () => chooseMonth(m);
-            byId("rp-shortcuts").append(b);
-        }
-    }
-    picker.value = key;
-    for(const b of byId("rp-tools").querySelectorAll("[data-month]"))
-        b.setAttribute("aria-pressed",String(b.dataset.month===key));
-    const period = byId("analytics-period-select");
-    period.value = currentPeriod;
-    period.querySelector('[value="daily"]').disabled = span>730*DAY;
-    period.querySelector('[value="weekly"]').disabled = span>3650*DAY;
-    if (!byId("rp-message").textContent) {
-        byId("rp-from").value = from;
-        byId("rp-to").value = to;
-    }
+
+    const tests=rows.filter(r=>r.isTestData===true).length;
+    byId("rp-source-label").textContent=filePreview ?
+        (filePreview===bundled ? "Simulation · Built-in dataset" : (filePreview.simulated ? "Simulation" : "Preview")+" · "+filePreview.name)+" · "+rows.length+" of "+filePreview.rows.length+" reports" :
+        liveState+(tests?" · Includes "+tests+" simulated reports":"");
+    byId("rp-return").setAttribute("aria-pressed",String(!filePreview));
+    byId("rp-study").setAttribute("aria-pressed",String(filePreview===bundled));
+    byId("rp-save").hidden=!shareable(filePreview);
+    if (filePreview && byId("rp-save").hidden) byId("rp-source-label").textContent+=" · Preview only";
+    const {from,to}=chartRange;
+    drawCalendar(source);
+    view.querySelector(".analytics-chart-card-volume h3").textContent="Incident Volume · "+monthName(from.slice(0,7));
+    selectChart(focusChart);
+    describeSeries(rows);
+    const key=from.slice(0,7);
+    const full=calendarMonth(key);
+    const heading=from===full.from && to===full.to ? monthName(key) : fullDate(from)+(from===to?"":" – "+fullDate(to));
+    byId("rp-summary").textContent=(!filePreview&&!hasLiveSnapshot) ? liveState :
+        monthlyText(rows,heading,tests);
+    byId("chart-volume-empty").textContent=(!filePreview&&!hasLiveSnapshot) ? liveState : "No reports in the selected period.";
+
+
     const dates = fullDate(from) + (from===to ? "" : " – "+fullDate(to));
     byId("rp-caption").textContent = dates+" · Philippine time"+(!rows.length ? " · No matching reports" : "");
     const list = byId("rp-list");
@@ -1420,29 +4446,13 @@ function setupAnalyticsTools() {
     const tools = document.createElement("div");
     tools.id="rp-tools";
     tools.className="rp-tools";
-    tools.innerHTML = `
-      <div class="rp-source">
-        <span id="rp-source-label" aria-live="polite"></span>
-        <input type="file" id="rp-file" accept=".json,application/json" hidden>
-        <button type="button" id="rp-open">Open JSON or drop here</button>
-        <button type="button" id="rp-return" hidden>Back to live data</button>
-      </div>
-      <div class="rp-range">
-        <label>Month<select id="rp-month"></select></label>
-        <label>From<input id="rp-from" type="date" min="2000-01-01" max="2099-12-31"></label>
-        <label>Through<input id="rp-to" type="date" min="2000-01-01" max="2099-12-31"></label>
-        <label id="rp-period">Group by</label>
-      </div>
-      <div class="rp-presets"><button type="button" id="rp-all" data-month="">All dates</button>
-        <div class="rp-presets" id="rp-shortcuts"></div><span id="rp-caption" role="status"></span>
-      </div>
-      <div id="rp-message" role="alert"></div>`;
     view.querySelector(".analytics-intro").after(tools);
-    view.querySelector(".analytics-chart-card-volume p").textContent = "Select a point to filter by day, week or month.";
+    createToolbar();
+    view.querySelector(".analytics-chart-card-volume p").textContent = "Daily reports for this month";
     view.querySelector(".analytics-chart-card-status p").textContent = "Current status of reports filed during this period";
     view.querySelector(".analytics-chart-card-risk p").textContent = "Reports and violations during this period";
     byId("chart-classroom-empty").textContent = "No classroom reports in this period.";
-    byId("rp-period").append(byId("analytics-period-select"));
+    byId("analytics-period-select")?.remove();
     byId("analytics-month-nav")?.remove();
     view.querySelector(".analytics-kpi-row").insertAdjacentHTML("afterend",`
       <details id="rp-list" class="rp-list" hidden><summary></summary>
@@ -1462,17 +4472,7 @@ function setupAnalyticsTools() {
         tools.classList.remove("rp-drag");
         openFiles([...e.dataTransfer.files]);
     });
-    byId("rp-month").onchange = e => {if(e.target.value!=="custom") chooseMonth(e.target.value);};
-    byId("rp-all").onclick = () => setRange(null);
-    for(const id of ["rp-from","rp-to"]) byId(id).onchange = () => {
-        const a = byId("rp-from"), b = byId("rp-to");
-        if (!a.value || !b.value || !a.validity.valid || !b.validity.valid || b.value < a.value) {
-            byId("rp-message").textContent = "Choose a valid range with From on or before Through. Charts still show the previous range.";
-            return;
-        }
-        setRange({from:a.value,to:b.value});
-    };
-    byId("analytics-period-select").onchange = e => {currentPeriod=e.target.value; refreshAnalytics();};
+    byId("rp-month").onchange = e => chooseMonth(e.target.value);
     refreshAnalytics();
 }
 
@@ -1484,6 +4484,8 @@ function setupRefreshButton() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+    applyGreeting();
+    window.addEventListener("rp:admin-identity",applyGreeting);
     setupAnalyticsTools();
     setupCcActivityPeriodControl();
     setupRefreshButton();
@@ -1529,3 +4531,38 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     });
 });
+
+// Aggregate locally so the chart assistant can describe the actual selection,
+// including an offline preview, without sending raw reports or student details.
+export function assistantSnapshot(scope="live", month="") {
+    const chart=scope==="chart";
+    const study=scope==="study";
+    if (!study && !(chart && filePreview) && !hasLiveSnapshot) return null;
+    const fromChart=chart && filePreview;
+    let rows=study ? bundled.rows : chart ? latestRows : getValidIncidents().filter(r=>!r.isTestData);
+    if (month) rows=rows.filter(r=>asDay(r.timestamp).startsWith(month));
+    const simulated=rows.filter(r=>r.isTestData).length;
+    const kpis=computeKpis(rows);
+    const time=buildTimeOfDaySeries(rows);
+    const rooms=buildTopClassroomsSeries(rows);
+    const totals={};
+    for(const r of rows){
+        const day=asDay(r.timestamp);
+        totals[day]=(totals[day]||0)+1;
+    }
+    const peak=Math.max(0,...Object.values(totals));
+    const dates=Object.keys(totals).filter(k=>totals[k]===peak).sort();
+    const scopeLabel=study?"Built-in simulation":fromChart?(filePreview.simulated?"Simulated preview":"File preview"):chart?"Shared history":"Live records excluding tests";
+    const resolution=buildResolutionDistribution(rows);
+    return {
+        summary:month ? monthlyText(rows,monthName(month),simulated) : null,
+        scope:scopeLabel+(month?" · "+monthName(month):chart?" · "+fullDate(chartRange.from)+" – "+fullDate(chartRange.to):""),
+        incidentStatistics:kpis,simulated,
+        peakCount:peak, peakDates:dates.slice(0,10),
+        today:totals[asDay(Date.now())]||0,
+        topClassrooms:rooms.labels.map((label,i)=>({label,count:rooms.data[i]})).reverse(),
+        timeOfDay:time.labels.map((label,i)=>({label,count:time.data[i]})),
+        resolution:resolution.labels.map((label,i)=>({label,count:resolution.data[i]})),
+        localOnly:!!fromChart,chart
+    };
+}

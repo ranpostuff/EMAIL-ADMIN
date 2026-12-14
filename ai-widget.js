@@ -16,9 +16,9 @@
    Runs independently of script.js and ai-assistant.js.
 ========================================================================== */
 
-import { buildAIContext } from "./ai-context.js";
+import { dashboardReply } from "./ai-assistant.js";
 
-const AI_ENDPOINT = "/api/ask-ai";
+
 const WIDGET_HISTORY_KEY = "rescuepriority-ai-widget-history";
 
 function loadWidgetHistory() {
@@ -90,47 +90,24 @@ function initAIWidget() {
         conversation.forEach(item => addMessage(item.role, item.content));
     }
 
+    let generation=0;
     async function askAI(question) {
-        const typingBubble = addTypingBubble();
-        if (sendBtn) sendBtn.disabled = true;
-
+        const turn=++generation;
+        const typing=addTypingBubble();
+        if (sendBtn) sendBtn.disabled=true;
         try {
-            const context = buildAIContext();
-            const history = conversation.slice(-8);
-
-            const response = await fetch(AI_ENDPOINT, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ question, context, history })
-            });
-
-            const data = await response.json().catch(() => ({}));
-
-            typingBubble.remove();
-
-            if (!response.ok) {
-                addMessage("assistant", data.error || "Something went wrong. Please try again.");
-                return;
-            }
-
-            if (!data.answer) {
-                addMessage("assistant", "The AI assistant didn't return an answer. Please try again.");
-                return;
-            }
-
-            addMessage("assistant", data.answer);
-            conversation.push(
-                { role: "user", content: question },
-                { role: "assistant", content: data.answer }
-            );
-            conversation = conversation.slice(-10);
+            const {answer,local}=await dashboardReply(question,conversation,true);
+            if (turn!==generation) return;
+            addMessage("assistant",answer);
+            conversation.push({role:"user",content:question,online:!local},{role:"assistant",content:answer,online:!local});
+            conversation=conversation.slice(-10);
             saveHistory();
-        } catch (err) {
-            console.error("[ai-widget] request failed:", err);
-            typingBubble.remove();
-            addMessage("assistant", "Couldn't reach the AI assistant. Check your connection and try again.");
+        } catch(error) {
+            if(turn===generation) addMessage("assistant","The dashboard data could not be read. Refresh the page and try again.");
+            console.error("[dashboard chat]",error.name);
         } finally {
-            if (sendBtn) sendBtn.disabled = false;
+            typing.remove();
+            if(turn===generation && sendBtn)sendBtn.disabled=false;
         }
     }
 
@@ -147,7 +124,7 @@ function initAIWidget() {
     form.addEventListener("submit", (event) => {
         event.preventDefault();
         const text = input.value.trim();
-        if (!text) return;
+        if (!text || sendBtn?.disabled) return;
 
         addMessage("user", text);
         input.value = "";
@@ -159,6 +136,7 @@ function initAIWidget() {
     // focused on the chart the person actually clicked from.
     chartButtons.forEach(button => {
         button.addEventListener("click", () => {
+            if(sendBtn?.disabled)return;
             const chartTitle = button.dataset.chartTitle || "this chart";
             openPanel();
             const question = `What does the "${chartTitle}" chart mean?`;

@@ -2,9 +2,11 @@
 import { createHash } from "node:crypto";
 
 const NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
-const NVIDIA_MODEL = process.env.NVIDIA_MODEL || "nvidia/nemotron-3-ultra-550b-a55b";
-const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.6-flash";
-const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+const NVIDIA_MODEL = process.env.NVIDIA_MODEL?.trim() || "meta/llama-3.3-70b-instruct";
+const GEMINI_MODEL = (process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash").replace(/^models\//,"");
+const GEMINI_ROOT = "https://generativelanguage.googleapis.com/v1beta/models";
+const TOTAL_MS = 8800;
+const cacheModels = new Map();
 const CACHE_TTL_MS = 2 * 60 * 1000;
 const CACHE_MAX_ENTRIES = 80;
 const responseCache = globalThis.__rescuePriorityAICache || new Map();
@@ -12,7 +14,7 @@ globalThis.__rescuePriorityAICache = responseCache;
 
 const SYSTEM_PROMPT = `You are the RescuePriority Emergency Operations Assistant for MCNHS administrators.
 
-You receive a compact JSON snapshot of current RescuePriority data. It can include active emergencies, incident totals, recent incidents, top classrooms and zones, exact student incident rankings, incident types, violation statistics, a 30-day trend, resolution statistics, and time-of-day statistics.
+You receive a compact JSON snapshot of current RescuePriority data. Read the scope first. Never mix a filtered research simulation with live emergencies. It can include active emergencies, incident totals, recent incidents, top classrooms and zones, exact student incident rankings, incident types, violation statistics, a 30-day trend, resolution statistics, and time-of-day statistics.
 
 Rules:
 - Ground every factual statement in the supplied data. Never invent a student, incident, classroom, adviser, statistic, cause, or emergency condition.
@@ -56,7 +58,9 @@ function formatRanking(rows, countKey, noun) {
 
 function tryFastAnswer(question, context) {
     const q = question.toLowerCase();
-    const stats = context?.incidentStatistics || {};
+    if (/^(hi|hello|hey|good (morning|evening|afternoon))[.!? ]*$/i.test(q)) return "Hello! I can summarize reports, compare months or explain the charts.";
+    if (!context?.incidentStatistics || context.chart || /\b(today|yesterday|week|month|july|august)\b/i.test(q)) return "";
+    const stats = context.incidentStatistics;
 
     if (/(who|which|show|list|top).*(student).*(most|highest|top|incident)|student.*(most|highest).*incident/.test(q)) {
         return formatRanking(context?.studentIncidentStatistics?.topStudents, "incidentCount", "incidents");
@@ -67,7 +71,7 @@ function tryFastAnswer(question, context) {
     if (/(which|what|show|top).*(classroom|area|zone).*(most|highest|top).*incident/.test(q)) {
         return formatRanking(context?.topClassroomsAndZones?.topClassrooms, "count", "incidents");
     }
-    if (/how many.*(active emergency|active incident)|number of.*active/.test(q)) {
+    if (/how many.*(active emergenc|active incident)|number of.*active/.test(q)) {
         return `There ${Number(stats.active) === 1 ? "is" : "are"} ${Number(stats.active) || 0} active incident${Number(stats.active) === 1 ? "" : "s"} in the current records.`;
     }
     if (/how many.*resolved|number of.*resolved/.test(q)) {
@@ -107,70 +111,71 @@ function writeCache(key, answer, provider) {
     responseCache.set(key, { answer, provider, createdAt: Date.now() });
 }
 
-async function fetchWithTimeout(url, options, timeoutMs) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+
+// Bound the full response (including JSON decoding) and leave time for fallback.
+async function receive(url, options, deadline) {
+    const remaining=deadline-Date.now();
+    if (remaining<=0) throw new Error("timeout");
+    const abort=new AbortController();
+    const timer=setTimeout(()=>abort.abort(),remaining);
     try {
-        return await fetch(url, { ...options, signal: controller.signal });
-    } finally {
-        clearTimeout(timeout);
-    }
-}
-
-async function askNvidia(question, context, history, deepAnalysis) {
-    const apiKey = process.env.NVIDIA_API_KEY;
-    if (!apiKey) throw new Error("NVIDIA_API_KEY is not configured");
-    const messages = [
-        { role: "system", content: SYSTEM_PROMPT },
-        ...history,
-        { role: "user", content: `Current RescuePriority data (JSON):\n${JSON.stringify(context)}\n\nAdministrator question: ${question}` }
-    ];
-    const response = await fetchWithTimeout(NVIDIA_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}` },
-        body: JSON.stringify({
-            model: NVIDIA_MODEL,
-            messages,
-            temperature: deepAnalysis ? 0.55 : 0.2,
-            top_p: 0.9,
-            max_tokens: deepAnalysis ? 1200 : 650,
-            stream: false,
-            chat_template_kwargs: { enable_thinking: deepAnalysis }
-        })
-    }, deepAnalysis ? 45000 : 22000);
-    if (!response.ok) throw new Error(`NVIDIA ${response.status}: ${(await response.text()).slice(0, 400)}`);
-    const data = await response.json();
-    const answer = cleanAnswer(data?.choices?.[0]?.message?.content);
-    if (!answer) throw new Error("NVIDIA returned no usable answer");
-    return answer;
-}
-
-async function askGemini(question, context, history, deepAnalysis) {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) throw new Error("GEMINI_API_KEY is not configured");
-    const contents = history.map(item => ({
-        role: item.role === "assistant" ? "model" : "user",
-        parts: [{ text: item.content }]
-    }));
-    contents.push({ role: "user", parts: [{ text: `Current RescuePriority data (JSON):\n${JSON.stringify(context)}\n\nAdministrator question: ${question}` }] });
-    const response = await fetchWithTimeout(`${GEMINI_URL}?key=${apiKey}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-            system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
-            contents,
-            generationConfig: {
-                temperature: deepAnalysis ? 0.45 : 0.2,
-                maxOutputTokens: deepAnalysis ? 1000 : 600,
-                thinkingConfig: { thinkingLevel: deepAnalysis ? "medium" : "low" }
+        const response=await fetch(url,{...options,signal:abort.signal});
+        if(!response.ok) {
+            const group = ({401:"access",403:"access",404:"model",429:"quota",408:"timeout",504:"timeout"})[response.status];
+            if(response.status===400) {
+                const detail=await response.json().catch(()=>({}));
+                if(/api.?key/i.test(detail.error?.message || "")) throw new Error("access");
             }
-        })
-    }, deepAnalysis ? 40000 : 20000);
-    if (!response.ok) throw new Error(`Gemini ${response.status}: ${(await response.text()).slice(0, 400)}`);
-    const data = await response.json();
-    const answer = cleanAnswer(data?.candidates?.[0]?.content?.parts?.map(part => part.text || "").join(""));
-    if (!answer) throw new Error("Gemini returned no usable answer");
-    return answer;
+            throw new Error(group || (response.status===400?"request":"unavailable"));
+        }
+        return await response.json();
+    } catch(err) {
+        if(abort.signal.aborted || err.name==="AbortError") throw new Error("timeout");
+        throw err;
+    } finally {clearTimeout(timer);}
+}
+
+async function runProvider(service, key, context, history, question, deadline) {
+    const nvidia=service==="NVIDIA";
+    const headers=nvidia?{Authorization:"Bearer "+key}:{"x-goog-api-key":key};
+    const prompt="Dashboard snapshot (JSON)\n"+JSON.stringify(context)+"\n\nAdministrator question\n"+question;
+    const modelKey=service+":"+createHash("sha256").update(key).digest("hex").slice(0,16);
+    let model=cacheModels.get(modelKey) || (nvidia?NVIDIA_MODEL:GEMINI_MODEL);
+    const generate=async ()=>{
+        const url=nvidia?NVIDIA_URL:GEMINI_ROOT+"/"+encodeURIComponent(model)+":generateContent";
+        const body=nvidia?{
+            model,messages:[{role:"system",content:SYSTEM_PROMPT},...history,{role:"user",content:prompt}],
+            max_tokens:540,stream:false
+        }:{
+            systemInstruction:{parts:[{text:SYSTEM_PROMPT}]},
+            contents:[...history.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),
+                {role:"user",parts:[{text:prompt}]}],
+            generationConfig:{maxOutputTokens:1024}
+        };
+        const data=await receive(url,{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify(body)},deadline);
+        const answer=cleanAnswer(nvidia ? data.choices?.[0]?.message?.content :
+            data.candidates?.[0]?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||"").join(""));
+        if(!answer)throw new Error("empty");
+        return answer;
+    };
+    try {return await generate();}
+    catch(error) {
+        if (!["model","request"].includes(error.message) || deadline-Date.now()<900) throw error;
+        // An expired model ID can otherwise break every request. Use only a
+        // text model advertised by the same provider for the configured key.
+        const catalog=await receive(nvidia?"https://integrate.api.nvidia.com/v1/models":GEMINI_ROOT+"?pageSize=100",
+            {headers},deadline);
+        const available=nvidia ? catalog.data?.map(m=>m.id) :
+            catalog.models?.filter(m=>m.supportedGenerationMethods?.includes("generateContent")).map(m=>m.name.replace(/^models\//,""));
+        const replacement=available?.find(id=>id!==model && (nvidia?
+            /^(meta\/llama-3\.[13]-(8|70)b-instruct|nvidia\/nemotron-3-nano-30b-a3b)$/i.test(id):
+            /^gemini-[\d.]+-flash(-lite)?$/.test(id)));
+        if(!replacement)throw error;
+        model=replacement;
+        const answer=await generate();
+        cacheModels.set(modelKey,model);
+        return answer;
+    }
 }
 
 export default async function handler(req, res) {
@@ -193,27 +198,32 @@ export default async function handler(req, res) {
     const cached = readCache(key);
     if (cached) return res.status(200).json({ answer: cached.answer, provider: cached.provider, cached: true });
 
-    const deepAnalysis = isDeepAnalysis(trimmedQuestion);
-    let nvidiaError = null;
-    if (process.env.NVIDIA_API_KEY) {
+    const providers=[["NVIDIA",process.env.NVIDIA_API_KEY?.trim()],["Gemini",process.env.GEMINI_API_KEY?.trim()]].filter(([,token])=>token);
+    const expires=Date.now()+TOTAL_MS;
+    const failures=[];
+    for (const [i,[service,token]] of providers.entries()) {
         try {
-            const answer = await askNvidia(trimmedQuestion, safeContext, safeHistory, deepAnalysis);
-            writeCache(key, answer, "NVIDIA Nemotron");
-            return res.status(200).json({ answer, provider: "NVIDIA Nemotron", mode: deepAnalysis ? "deep" : "fast" });
-        } catch (error) {
-            nvidiaError = error;
-            console.error("[ask-ai] NVIDIA failed; attempting fallback:", error.message);
+            const deadline=i===0 && providers.length>1 ? Date.now()+4100 : expires;
+            const answer=await runProvider(service,token,safeContext,safeHistory,trimmedQuestion,deadline);
+            writeCache(key,answer,service);
+            return res.status(200).json({answer,provider:service,mode:"online"});
+        } catch(err) {
+            const code=["timeout","access","model","request","quota","empty"].includes(err.message)?err.message:"unavailable";
+            failures.push(code);
+            console.warn("[ask-ai]",service,code);
         }
     }
-    if (process.env.GEMINI_API_KEY) {
-        try {
-            const answer = await askGemini(trimmedQuestion, safeContext, safeHistory, deepAnalysis);
-            writeCache(key, answer, "Gemini fallback");
-            return res.status(200).json({ answer, provider: "Gemini fallback", mode: deepAnalysis ? "deep" : "fast" });
-        } catch (error) {
-            console.error("[ask-ai] Gemini fallback failed:", error.message);
-        }
-    }
-    if (!process.env.NVIDIA_API_KEY && !process.env.GEMINI_API_KEY) return res.status(500).json({ error: "The AI backend has no API key configured." });
-    return res.status(nvidiaError?.message?.includes("429") ? 429 : 502).json({ error: "The AI providers could not answer right now. Please try again shortly." });
+    const reasons={
+        timeout:"The online assistant timed out.",
+        access:"The provider rejected a key or denied model access. Check the production API keys in Vercel.",
+        model:"The selected AI model is unavailable. Check the model setting in Vercel.",
+        quota:"The provider reached its request or quota limit. Check the provider quota before retrying.",
+        empty:"The provider returned an empty answer.",
+        request:"The provider rejected the model or request settings.",
+        unavailable:"The online provider is unavailable.",
+        missing:"No AI key is configured. Add NVIDIA_API_KEY or GEMINI_API_KEY to Vercel Production and redeploy."
+    };
+    const codes=failures.length?[...new Set(failures)]:["missing"];
+    return res.status(codes.includes("quota")?429:codes[0]==="timeout"?504:503)
+        .json({error:codes.map(c=>reasons[c]).join(" "),codes});
 }
