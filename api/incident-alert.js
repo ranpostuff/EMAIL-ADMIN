@@ -149,7 +149,7 @@ export default async function handler(req, res) {
 
     const [emailResult, pushResult] = await Promise.allSettled([
         sendAdviserEmail(title, body, incident),
-        sendPushToAllDevices(title, body, incident, incidentKey)
+        sendPushToAllDevices(incident, incidentKey)
     ]);
 
     return res.status(200).json({
@@ -231,7 +231,7 @@ async function sendAdviserEmail(subject, textBody, incident) {
 /* ==========================================================================
    PUSH (Firebase Cloud Messaging)
 ========================================================================== */
-async function sendPushToAllDevices(title, body, incident, incidentKey) {
+async function sendPushToAllDevices(incident, incidentKey) {
     const tokensSnap = await admin.database().ref("fcmTokens").get();
     const tokensObj = tokensSnap.val() || {};
     const tokens = Object.keys(tokensObj);
@@ -241,25 +241,8 @@ async function sendPushToAllDevices(title, body, incident, incidentKey) {
     }
 
     const message = {
-        notification: { title, body },
-        data: {
-            incidentKey: String(incidentKey),
-            classroom: String(incident.classroom || ""),
-            status: String(incident.status || "")
-        },
-        // "high" priority tells Android/FCM to wake the device and deliver
-        // immediately, bypassing Doze/App Standby batching — without this,
-        // Android is free to delay delivery by several minutes, which is
-        // exactly the delay this project was seeing before this was added.
-        android: {
-            priority: "high"
-        },
-        // Same idea for iPhones: apns-priority 10 = deliver right away.
-        apns: {
-            headers: {
-                "apns-priority": "10"
-            }
-        },
+        data: { incidentKey: String(incidentKey), test: String(!!incident.isTestData) },
+        webpush: { headers: { Urgency: "high", TTL: "300" } },
         tokens
     };
 

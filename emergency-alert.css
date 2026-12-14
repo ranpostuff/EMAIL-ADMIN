@@ -172,3 +172,21 @@ body.emergency-alert-active .topbar {
     cursor: pointer;
 }
 .emergency-toast-view-btn:hover { background: var(--primary-dark); }
+
+#silence-all[hidden] { display: none !important; }
+#silence-all {
+    position: fixed;
+    z-index: 99999;
+    bottom: calc(1rem + env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 94vw;
+    background: #991b1b;
+    color: white;
+    border: 2px solid white;
+    border-radius: 12px;
+    padding: 14px 18px;
+    font: bold 16px system-ui;
+    cursor: pointer;
+}

@@ -66,6 +66,7 @@ let classroomsState = {};
 // Exported (live binding) so analytics.js can read the same in-memory data
 // without opening a second Firebase listener on /incidents.
 export let incidents = [];
+export const acknowledgedSirens = new Set();
 
 let selectedIncidentId = null;      // incident key currently shown in the detail panel
 let resolveSelectionKey = null;     // incident key chosen inside the Resolve Emergency modal
@@ -441,7 +442,7 @@ function setupButtons() {
             }
 
             const facility = candidates[Math.floor(Math.random() * candidates.length)];
-            raiseClassroomEmergency(facility).catch(error => console.error(error));
+            raiseClassroomEmergency(facility, true).catch(error => console.error(error));
         });
     }
 }
@@ -467,7 +468,7 @@ function formatIncidentNumber(n) {
    (and vice versa). This is the website-side equivalent of what the ESP32
    firmware does directly against Firebase.
 ========================================================================== */
-async function raiseClassroomEmergency(facility) {
+async function raiseClassroomEmergency(facility, isTestData = false) {
     const existing = classroomsState[facility.id];
     if (existing && existing.emergency) {
         // Already active — do not create a duplicate incident.
@@ -479,6 +480,7 @@ async function raiseClassroomEmergency(facility) {
 
     const newIncidentRef = push(incidentsRootRef);
     const incidentData = {
+        isTestData,
         incidentNumber: formatIncidentNumber(incidentNumber),
         timestamp: now,
         classroom: facility.name,
@@ -895,6 +897,8 @@ function setupModal() {
         // incident schema, so nothing is written to Firebase here.
         acknowledgeButton.addEventListener("click", () => {
             if (acknowledgeButton.disabled) return;
+            acknowledgedSirens.add(acknowledgeButton.dataset.key);
+            window.dispatchEvent(new Event("rp:siren-change"));
             acknowledgeButton.textContent = "Siren Acknowledged";
             acknowledgeButton.disabled = true;
         });
@@ -965,8 +969,10 @@ function refreshModalButtonsForFacility(facilityId) {
 
     if (isEmergency) {
         if (acknowledgeButton) {
-            acknowledgeButton.disabled = false;
-            acknowledgeButton.textContent = "Acknowledge Siren";
+            const key = entry.activeIncidentKey;
+            acknowledgeButton.dataset.key = key || "";
+            acknowledgeButton.disabled = !key || acknowledgedSirens.has(key);
+            acknowledgeButton.textContent = acknowledgedSirens.has(key) ? "Siren Acknowledged" : "Acknowledge Siren";
         }
         if (resolveButton) resolveButton.disabled = false;
     } else {

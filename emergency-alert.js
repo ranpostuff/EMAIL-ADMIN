@@ -28,7 +28,7 @@
        because switchView is exported.
 ========================================================================== */
 
-import { database, incidents, SCHOOL_FACILITIES, switchView, displayFacilityName } from "./script.js";
+import { database, acknowledgedSirens, incidents, SCHOOL_FACILITIES, switchView, displayFacilityName } from "./script.js";
 import { ref, onValue } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
 
 const classroomsRootRef = ref(database, "classrooms");
@@ -40,7 +40,7 @@ let classroomsCache = {}; // facilityId -> { emergency, activeIncidentKey }
 // every unrelated field change too) don't create duplicate toasts.
 let knownActiveIds = new Set();
 
-let notificationPermissionAsked = false;
+
 
 document.addEventListener("DOMContentLoaded", () => {
     setupBannerButton();
@@ -120,7 +120,7 @@ function setupBannerButton() {
 function announceNewAlert(alert) {
     showToast(alert);
     if (!alarmContext) playAlertBeep();
-    maybeShowBrowserNotification(alert);
+
 }
 
 function showToast(alert) {
@@ -181,8 +181,10 @@ function stopBuzz() {
 }
 
 function syncBuzz(test = false) {
+    const pending = incidents.some(i => i.status === "Active" && !acknowledgedSirens.has(i.key));
+    const silence = document.getElementById("silence-all");
+    silence.hidden = !pending || !alarmContext;
     if (alarmContext?.state !== "running") return;
-    const pending = incidents.some(incident => incident.status === "Active" && !incident.helpNotifiedAt);
     if (alarmSource && alarmSource.loop === pending) return;
     stopBuzz();
     if (!pending && !test) return;
@@ -234,11 +236,31 @@ function setupAlarm() {
             button.textContent = "Retry enabling alarm";
         }
     });
+    document.getElementById("silence-all").addEventListener("click", () => {
+        for (const incident of incidents) {
+            if (incident.status === "Active") acknowledgedSirens.add(incident.key);
+        }
+        const room = document.getElementById("btn-acknowledge");
+        if (room && acknowledgedSirens.has(room.dataset.key)) {
+            room.disabled = true;
+            room.textContent = "Siren Acknowledged";
+        }
+        syncBuzz();
+    });
+    window.addEventListener("rp:siren-change", () => syncBuzz());
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && alarmContext) {
+            alarmContext.resume().then(() => syncBuzz()).catch(updateButton);
+        }
+    });
     window.addEventListener("rp:incidents-updated", () => syncBuzz());
 
     // Disarm the monitoring session when the sign-in gate returns.
     new MutationObserver(() => {
-        if (!shell.classList.contains("hidden") || !alarmContext) return;
+        if (!shell.classList.contains("hidden")) return;
+        acknowledgedSirens.clear();
+        document.getElementById("silence-all").hidden = true;
+        if (!alarmContext) return;
         stopBuzz();
         alarmContext.onstatechange = null;
         alarmContext.close();
@@ -272,30 +294,6 @@ function playAlertBeep() {
     } catch (error) {
         // Autoplay restrictions or no Web Audio support — the visual alert
         // still covers it, so this is safe to ignore.
-    }
-}
-
-/* Browser-level Notification, only when the tab is in the background (so
-   an admin looking away from the tab still gets pinged) and only if
-   permission has already been granted or can be silently requested. Never
-   blocks or throws if unsupported/denied. */
-function maybeShowBrowserNotification(alert) {
-    if (!("Notification" in window)) return;
-    if (document.visibilityState === "visible") return; // in-page banner/toast already covers this case
-
-    const roomName = facilityName(alert.facilityId);
-    const title = "RescuePriority: Active Emergency";
-
-    if (Notification.permission === "granted") {
-        new Notification(title, { body: roomName });
-        return;
-    }
-
-    if (Notification.permission === "default" && !notificationPermissionAsked) {
-        notificationPermissionAsked = true;
-        Notification.requestPermission().then((permission) => {
-            if (permission === "granted") new Notification(title, { body: roomName });
-        }).catch(() => { /* ignore — visual alert still covers it */ });
     }
 }
 
