@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#eff5f0">
     <title>RescuePriority - Emergency Operations Center (MCNHS)</title>
 
     <link rel="icon" type="image/x-icon" href="favicon.ico">
@@ -11,34 +12,21 @@
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="apple-touch-icon" sizes="180x180" href="favicon-180.png">
 
-    <!-- Hidden-features toggle (?hide=4 / ?hide=0) — must run first,
-         synchronously, before anything else paints. See feature-flags.js. -->
-    <script src="feature-flags.js"></script>
 
-    <!-- Google Fonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
-
+    <link rel="stylesheet" href="fonts/poppins.css">
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="analytics.css">
     <link rel="stylesheet" href="students.css">
-    <link rel="stylesheet" href="scan-attendance.css">
-    <link rel="stylesheet" href="violations.css">
     <link rel="stylesheet" href="emergency-alert.css">
     <link rel="stylesheet" href="facilities-test.css">
 
-    <!-- QR generation (Students view): self-hosted locally, same as
-         chart.umd.min.js, for network resilience (unpkg was unreliable
-         on this network for this file). Camera QR scanning (Scan
-         Attendance view) still loads html5-qrcode from a CDN below. -->
     <script src= "https://unpkg.com/qrcode@1.5.1/build/qrcode.js"></script>
-    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 
     <!-- Chart.js — self-hosted locally (not loaded from a CDN) so the
          Analytics charts work even on networks that block CDN domains.
          Make sure chart.umd.min.js sits in this same ANALYTICS folder. -->
     <script src="chart.umd.min.js"></script>
+    <link rel="stylesheet" href="mint.css">
 </head>
 <body class="eoc-dashboard-body">
     <button type="button" id="silence-all" hidden>Silence all current alarms here</button>
@@ -65,9 +53,9 @@
     <div id="auth-gate" class="auth-gate">
         <div class="auth-card">
             <div class="auth-brand">
-                <div class="sidebar-brand-mark">RP</div>
+                <div class="sidebar-brand-mark"><svg aria-hidden="true" class="lucide lucide-cross" xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" > <path d="M4 9a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h4a1 1 0 0 1 1 1v4a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2v-4a1 1 0 0 1 1-1h4a2 2 0 0 0 2-2v-2a2 2 0 0 0-2-2h-4a1 1 0 0 1-1-1V4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4a1 1 0 0 1-1 1z" /> </svg></div>
                 <div class="auth-brand-text">
-                    <h1>RESCUEPRIORITY</h1>
+                    <h1>RescuePriority</h1>
                     <p>MCNHS Emergency Ops Center</p>
                 </div>
             </div>
@@ -100,9 +88,9 @@
         <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
         <aside class="sidebar" id="sidebar">
             <div class="sidebar-brand">
-                <div class="sidebar-brand-mark">RP</div>
+                <div class="sidebar-brand-mark"><svg aria-hidden="true" class="lucide lucide-cross" xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" > <path d="M4 9a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h4a1 1 0 0 1 1 1v4a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2v-4a1 1 0 0 1 1-1h4a2 2 0 0 0 2-2v-2a2 2 0 0 0-2-2h-4a1 1 0 0 1-1-1V4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4a1 1 0 0 1-1 1z" /> </svg></div>
                 <div class="sidebar-brand-text">
-                    <h1>RESCUEPRIORITY</h1>
+                    <h1>RescuePriority</h1>
                     <p>MCNHS Emergency Ops Center</p>
                 </div>
                 <button type="button" class="sidebar-close" id="sidebar-close" aria-label="Close menu">&times;</button>
@@ -110,7 +98,7 @@
 
             <nav class="sidebar-nav" id="sidebar-nav">
                 <p class="nav-section-label">Main</p>
-                <button type="button" class="sidebar-nav-item active" data-view="command-center-view">
+                <button type="button" class="sidebar-nav-item active" aria-current="page" data-view="command-center-view">
                     <span class="nav-icon"><svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="8" r="2" fill="currentColor"/></svg></span> Command Center
                 </button>
                 <button type="button" class="sidebar-nav-item" data-view="dashboard-view">
@@ -126,19 +114,9 @@
                     <span class="nav-icon"><svg viewBox="0 0 16 16" fill="none"><path d="M1.5 14.5V1.5M1.5 14.5H14.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><rect x="3.6" y="9.5" width="2.2" height="4" rx="0.5" fill="currentColor"/><rect x="7.4" y="6.5" width="2.2" height="7" rx="0.5" fill="currentColor"/><rect x="11.2" y="3.5" width="2.2" height="10" rx="0.5" fill="currentColor"/></svg></span> Analytics
                 </button>
 
-                <p class="nav-section-label">Attendance</p>
-                <button type="button" class="sidebar-nav-item" data-view="violations-view">
-                    <span class="nav-icon"><svg viewBox="0 0 16 16" fill="none"><path d="M8 1.5 1.5 13.5h13L8 1.5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6.2v3.2M8 11.6h.01" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span> Violations
-                </button>
 
                 <button type="button" class="sidebar-nav-item" data-view="students-view">
                     <span class="nav-icon"><svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="5.3" r="2.6" stroke="currentColor" stroke-width="1.5"/><path d="M2.3 14.2c0-2.9 2.5-5.1 5.7-5.1s5.7 2.2 5.7 5.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span> Students
-                </button>
-                <button type="button" class="sidebar-nav-item" data-view="scan-attendance-view" data-hide-group="attendance">
-                    <span class="nav-icon"><svg viewBox="0 0 16 16" fill="none"><rect x="1.5" y="1.5" width="4" height="4" stroke="currentColor" stroke-width="1.4"/><rect x="10.5" y="1.5" width="4" height="4" stroke="currentColor" stroke-width="1.4"/><rect x="1.5" y="10.5" width="4" height="4" stroke="currentColor" stroke-width="1.4"/><rect x="3.2" y="3.2" width="0.8" height="0.8" fill="currentColor"/><rect x="12.2" y="3.2" width="0.8" height="0.8" fill="currentColor"/><rect x="3.2" y="12.2" width="0.8" height="0.8" fill="currentColor"/><path d="M10.5 10.5h1.6v1.6h-1.6zM12.9 10.5h1.6v1.6h-1.6zM10.5 12.9h1.6v1.6h-1.6zM12.9 12.9h1.6v1.6h-1.6z" fill="currentColor"/></svg></span> Scan Attendance
-                </button>
-                <button type="button" class="sidebar-nav-item" id="sidebar-open-kiosk" data-external-href="kiosk.html" data-hide-group="attendance">
-                    <span class="nav-icon"><svg viewBox="0 0 16 16" fill="none"><rect x="1.5" y="2.5" width="13" height="8.5" rx="1.2" stroke="currentColor" stroke-width="1.4"/><path d="M5.5 14.2h5M8 11v3.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span> Kiosk Display <span class="nav-item-hint">opens on this device</span>
                 </button>
 
                 <p class="nav-section-label">System</p>
@@ -168,6 +146,12 @@
 
         <!-- ============================= MAIN CONTENT ============================= -->
         <div class="main-content">
+            <nav class="mint-nav" aria-label="Quick navigation"><button type="button" data-page="command-center-view"><svg aria-hidden="true" class="lucide lucide-layout-dashboard" xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" > <rect width="7" height="9" x="3" y="3" rx="1" /> <rect width="7" height="5" x="14" y="3" rx="1" /> <rect width="7" height="9" x="14" y="12" rx="1" /> <rect width="7" height="5" x="3" y="16" rx="1" /> </svg><span>Home</span></button>
+<button type="button" data-page="campus-map-view"><svg aria-hidden="true" class="lucide lucide-map" xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" > <path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z" /> <path d="M15 5.764v15" /> <path d="M9 3.236v15" /> </svg><span>Map</span></button>
+<button type="button" data-page="incident-log-view"><svg aria-hidden="true" class="lucide lucide-logs" xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" > <path d="M3 5h1" /> <path d="M3 12h1" /> <path d="M3 19h1" /> <path d="M8 5h1" /> <path d="M8 12h1" /> <path d="M8 19h1" /> <path d="M13 5h8" /> <path d="M13 12h8" /> <path d="M13 19h8" /> </svg><span>Log</span></button>
+<button type="button" data-page="analytics-view"><svg aria-hidden="true" class="lucide lucide-chart-column" xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" > <path d="M3 3v16a2 2 0 0 0 2 2h16" /> <path d="M18 17V9" /> <path d="M13 17V5" /> <path d="M8 17v-3" /> </svg><span>Analytics</span></button>
+<button type="button" data-page="more-view"><svg aria-hidden="true" class="lucide lucide-menu" xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" > <path d="M4 5h16" /> <path d="M4 12h16" /> <path d="M4 19h16" /> </svg><span>More</span></button>
+</nav>
 
             <header class="topbar">
                 <div class="topbar-left">
@@ -190,10 +174,21 @@
                 <!-- ============================= COMMAND CENTER VIEW ============================= -->
                 <div id="command-center-view" class="app-view">
 
+                    <div class="mint-heading"><h2>Command center</h2><span>Maasin City National High School</span></div>
+                    <div class="dispatch">
+                        <div id="map-dock"></div>
+                        <section id="dispatch-status" aria-live="polite">
+                            <h3>Checking campus status</h3>
+                        </section>
+                        <section class="recent-panel">
+                            <div><h3>Recent reports</h3><button type="button" class="mint-link" id="all-reports">View all <svg aria-hidden="true" class="lucide lucide-arrow-up-right" xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" > <path d="M7 7h10v10" /> <path d="M7 17 17 7" /> </svg></button></div>
+                            <div id="command-recent-incidents"></div>
+                        </section>
+                    </div>
                     <div class="cc-hero-grid">
                         <!-- LEFT / MAIN AREA -->
                         <div class="cc-hero-left">
-                            <section class="cc-kpi-grid">
+                            <section class="cc-kpi-grid" hidden>
                                 <div class="metric-card card-primary">
                                     <div class="metric-top-row">
                                         <span class="metric-icon-wrap">
@@ -318,15 +313,11 @@
                                 <div class="analytics-chart-header">
                                     <div>
                                         <h3>Incident Status</h3>
-                                        <p>Share of total incidents by current status</p>
+                                        <p>All recorded reports</p>
                                     </div>
                                     <span class="cc-live-badge"><span class="live-dot"></span>LIVE</span>
                                 </div>
                                 <div class="cc-bubble-wrap" id="cc-status-rings-wrap">
-                                    <div class="cc-bubble-cluster" id="cc-bubble-cluster">
-                                        <div class="cc-bubble cc-bubble-active" id="cc-bubble-active"><span id="cc-bubble-active-value">0</span></div>
-                                        <div class="cc-bubble cc-bubble-resolved" id="cc-bubble-resolved"><span id="cc-bubble-resolved-value">0</span></div>
-                                    </div>
                                     <div class="cc-bubble-legend" id="cc-status-rings-legend"></div>
                                 </div>
                                 <p class="analytics-empty-note hidden" id="cc-status-empty">No incident data available.</p>
@@ -336,7 +327,7 @@
                                 <div class="analytics-chart-header">
                                     <div>
                                         <h3>Classroom Activity</h3>
-                                        <p>Which classrooms have experienced the most incidents</p>
+                                        <p>Most reported classrooms</p>
                                     </div>
                                 </div>
                                 <div class="cc-facility-list" id="cc-facility-activity-list">
@@ -350,7 +341,7 @@
                         <div class="system-status-icon" id="system-status-icon">&#10003;</div>
                         <div class="system-status-body">
                             <h3 id="system-status-title">All Systems Normal</h3>
-                            <p id="system-status-detail">55 facilities monitored &middot; no active emergencies detected</p>
+                            <p id="system-status-detail">56 facilities monitored &middot; no active emergencies detected</p>
                         </div>
                     </div>
 
@@ -373,23 +364,11 @@
                             <div class="carousel-progress-track">
                                 <div class="carousel-progress-fill" id="carousel-progress-fill"></div>
                             </div>
-                            <span class="carousel-counter" id="carousel-counter">1 / 55</span>
+                            <span class="carousel-counter" id="carousel-counter">1 / 56</span>
                         </div>
                     </section>
 
                     <div class="command-grid">
-                        <section class="cc-card">
-                            <div class="cc-card-header">
-                                <div>
-                                    <h3>Recent Incidents</h3>
-                                    <p>Latest emergency and facility events</p>
-                                </div>
-                            </div>
-                            <div class="cc-recent-list" id="command-recent-incidents">
-                                <div class="empty-incident-state">No recorded incidents yet.</div>
-                            </div>
-                        </section>
-
                         <section class="cc-card">
                             <div class="cc-card-header">
                                 <div>
@@ -407,7 +386,7 @@
                                     <div class="campus-progress-track"><div class="campus-progress-fill fill-alert" id="cc-active-bar" style="width:0%"></div></div>
                                 </div>
                                 <div>
-                                    <div class="campus-status-row-label"><span>Total Facilities</span><strong id="cc-total-value">55</strong></div>
+                                    <div class="campus-status-row-label"><span>Total Facilities</span><strong id="cc-total-value">56</strong></div>
                                 </div>
                             </div>
                         </section>
@@ -467,13 +446,14 @@
                 <div id="campus-map-view" class="app-view hidden">
                     <main class="school-map-section">
                         <div class="section-header">
-                            <h2>Interactive Campus Blueprint Layout</h2>
+                            <h2>Campus map</h2>
                             <div class="header-controls">
+                                <button type="button" id="mint-expand" class="mint-link">Expand <svg aria-hidden="true" class="lucide lucide-maximize-2" xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" > <path d="M15 3h6v6" /> <path d="m21 3-7 7" /> <path d="m3 21 7-7" /> <path d="M9 21H3v-6" /> </svg></button>
                                 <button type="button" id="btn-trigger-test" class="btn-test-alert">Trigger Test Alert</button>
                             </div>
                         </div>
 
-                        <!-- CAMPUS BLUEPRINT CONTAINER -->
+                        <div class="blueprint-frame">
                         <div class="blueprint-container" id="campus-blueprint">
 
                             <!-- TOP WING -->
@@ -510,6 +490,7 @@
                             <!-- BOTTOM WING / BLOCK -->
                             <div class="wing wing-bottom" id="wing-bottom"></div>
                         </div>
+                    </div>
                     </main>
                 </div>
 
@@ -535,6 +516,12 @@
                             </button>
                         </div>
 
+                        <div class="report-filters">
+                            <select id="log-status" aria-label="Filter by incident status">
+                                <option value="">All reports</option><option>Active</option><option>Resolved</option>
+                            </select>
+                            <input id="log-query" type="search" aria-label="Search reports" placeholder="Search by room, type or report">
+                        </div>
                         <div id="incident-folder-list" class="incident-folder-list">
                             <div class="empty-incident-state">
                                 No recorded incidents yet. System operating normally.
@@ -624,7 +611,7 @@
                     </section>
 
                     <!-- KPI CARDS -->
-                    <section class="analytics-kpi-row">
+                    <section class="analytics-kpi-row" hidden>
                         <div class="analytics-kpi-card kpi-primary">
                             <span class="analytics-kpi-label">Total Incidents</span>
                             <span class="analytics-kpi-value" id="kpi-total-incidents">0</span>
@@ -693,26 +680,21 @@
                         <p class="analytics-empty-note hidden" id="chart-active-resolved-empty">No incident data yet.</p>
                     </section>
 
-                    <!-- SECTION RISK — ties Analytics to the Students & Sections module. Same
-                         incident count + violation count used by the "Highest Incidents" /
-                         "Highest Violations" sort in Students & Sections, so the ranking here
-                         always agrees with that sort. -->
                     <section class="analytics-chart-card analytics-chart-card-wide analytics-chart-card-risk">
                         <div class="analytics-chart-header">
                             <div>
-                                <h3>Top Sections — Incidents &amp; Violations</h3>
+                                <h3>Top sections by incident count</h3>
                                 <p>Which sections need the most attention right now</p>
                             </div>
-                            <button type="button" class="ai-ask-chart-btn" data-chart-title="Top Sections — Incidents & Violations">Insights</button>
+                            <button type="button" class="ai-ask-chart-btn" data-chart-title="Top sections by incident count">Insights</button>
                         </div>
                         <div class="analytics-chart-legend">
                             <span class="analytics-chart-legend-item"><span class="analytics-chart-legend-dot dot-volume"></span>Incidents</span>
-                            <span class="analytics-chart-legend-item"><span class="analytics-chart-legend-dot dot-warning"></span>Violations</span>
                         </div>
                         <div class="analytics-chart-canvas-wrap">
                             <canvas id="chart-section-risk"></canvas>
                         </div>
-                        <p class="analytics-empty-note hidden" id="chart-section-risk-empty">No sections have any incidents or violations on record yet.</p>
+                        <p class="analytics-empty-note hidden" id="chart-section-risk-empty">No sections have any incidents on record yet.</p>
                     </section>
 
                     <!-- OPERATIONAL ANALYSIS -->
@@ -802,7 +784,7 @@
                     <div class="section-header">
                         <div>
                             <h2>Students &amp; Sections</h2>
-                            <p class="section-subtitle">Attendance/accountability roster, linked to Campus Map rooms</p>
+                            <p class="section-subtitle">Students and their assigned classrooms</p>
                         </div>
                     </div>
 
@@ -815,7 +797,6 @@
                     <div class="students-subpanel" data-subpanel="students">
                         <div class="students-toolbar">
                             <input type="text" id="students-search-input" class="students-search-input" placeholder="Search by name or LRN...">
-                            <button type="button" id="btn-email-late-list" class="btn-add-entity btn-email-late" data-hide-group="attendance">&#9993; Email Today's Late List</button>
                             <button type="button" id="btn-add-student" class="btn-add-entity">+ Add Student</button>
                         </div>
 
@@ -864,7 +845,6 @@
                                     <select id="sections-sort-select" class="analytics-period-select">
                                         <option value="alpha">Alphabetically</option>
                                         <option value="incidents">Highest Incidents</option>
-                                        <option value="violations">Highest Violations</option>
                                     </select>
                                 </label>
                             </div>
@@ -874,172 +854,6 @@
                                 No sections in this grade level yet.
                             </div>
                         </div>
-                    </div>
-
-                </div>
-
-                <!-- ============================= VIOLATIONS VIEW ============================= -->
-                <div id="violations-view" class="app-view hidden">
-
-                    <div class="section-header">
-                        <div>
-                            <h2>Violations</h2>
-                            <p class="section-subtitle">Scan a student's QR to log a rule violation (cutting classes, fighting, etc.) with its offense count</p>
-                        </div>
-                    </div>
-
-                    <div class="violations-layout">
-
-                        <!-- SCAN / LOG PANEL -->
-                        <div class="violations-scan-panel">
-                            <div class="violations-scanner-box">
-                                <div id="violations-qr-reader" class="violations-qr-reader"></div>
-                                <div id="violations-scanner-idle" class="violations-scanner-idle">
-                                    <p>Camera is off.</p>
-                                    <button type="button" id="btn-violations-start-scan" class="btn-add-entity">Start Camera Scan</button>
-                                </div>
-                            </div>
-
-                            <div class="violations-manual-row">
-                                <input type="text" id="violations-manual-lrn" class="students-search-input" placeholder="...or type LRN manually">
-                                <button type="button" id="btn-violations-manual-lookup" class="btn-add-entity">Look Up</button>
-                            </div>
-
-                            <!-- Found-student card + violation form (hidden until a student is matched) -->
-                            <div id="violations-found-card" class="violations-found-card hidden">
-                                <div class="violations-found-header">
-                                    <div class="violations-found-photo-wrap">
-                                        <img id="violations-found-photo" class="violations-found-photo hidden" alt="">
-                                        <div id="violations-found-photo-fallback" class="violations-found-photo-fallback">--</div>
-                                    </div>
-                                    <div>
-                                        <h3 id="violations-found-name">--</h3>
-                                        <p id="violations-found-meta">--</p>
-                                    </div>
-                                    <span id="violations-found-count-badge" class="violations-found-count-badge">0 prior</span>
-                                </div>
-
-                                <div class="violations-form-row">
-                                    <label for="violations-type-select">Violation</label>
-                                    <select id="violations-type-select">
-                                        <option value="Cutting Classes">Cutting Classes</option>
-                                        <option value="Fighting">Fighting</option>
-                                        <option value="Bullying">Bullying</option>
-                                        <option value="Improper Uniform">Improper Uniform</option>
-                                        <option value="Vandalism">Vandalism</option>
-                                        <option value="Other">Other</option>
-                                    </select>
-                                </div>
-
-                                <div class="violations-form-row">
-                                    <label for="violations-offense-select">Offense Count</label>
-                                    <select id="violations-offense-select">
-                                        <option value="1">1st Offense</option>
-                                        <option value="2">2nd Offense</option>
-                                        <option value="3">3rd Offense</option>
-                                        <option value="4">4th Offense +</option>
-                                    </select>
-                                </div>
-
-                                <div class="violations-form-row">
-                                    <label for="violations-notes">Notes (optional)</label>
-                                    <input type="text" id="violations-notes" placeholder="e.g. Skipped 3rd period, reported by Mr. Cruz">
-                                </div>
-
-                                <div class="violations-form-actions">
-                                    <button type="button" id="btn-violations-cancel" class="icon-btn">Cancel</button>
-                                    <button type="button" id="btn-violations-submit" class="btn-add-entity">Log Violation</button>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- RECENT VIOLATIONS LOG -->
-                        <div class="violations-log-panel">
-                            <h3>Recent Violations</h3>
-                            <div class="data-table-wrap">
-                                <table class="data-table">
-                                    <thead>
-                                        <tr>
-                                            <th>Student</th>
-                                            <th>Section</th>
-                                            <th>Violation</th>
-                                            <th>Offense</th>
-                                            <th>Logged</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody id="violations-table-body"></tbody>
-                                </table>
-                                <div id="violations-table-empty" class="data-table-empty">
-                                    No violations logged yet.
-                                </div>
-                            </div>
-                        </div>
-
-                    </div>
-                </div>
-
-                <!-- ============================= SCAN ATTENDANCE VIEW ============================= -->
-                <div id="scan-attendance-view" class="app-view hidden" data-hide-group="attendance">
-
-                    <div class="section-header">
-                        <div>
-                            <h2>Scan Attendance</h2>
-                            <p class="section-subtitle">Phone-optimized check-in/out, scanning each student's LRN QR code</p>
-                        </div>
-                    </div>
-
-                    <!-- Passcode gate (placeholder — access model still undecided) -->
-                    <div id="scan-passcode-gate" class="scan-passcode-card">
-                        <h2>Enter Passcode</h2>
-                        <p>This device is used to scan students in and out during drills and emergencies.</p>
-                        <form id="scan-passcode-form">
-                            <input type="password" id="scan-passcode-input" class="scan-passcode-input" placeholder="&bull;&bull;&bull;&bull;" inputmode="numeric" autocomplete="off">
-                            <p id="scan-passcode-error" class="scan-passcode-error"></p>
-                            <button type="submit" class="btn-scan-camera">Unlock</button>
-                        </form>
-                    </div>
-
-                    <!-- Main scan panel -->
-                    <div id="scan-main-panel" class="scan-main-panel hidden">
-
-                        <div class="scan-direction-toggle">
-                            <button type="button" class="scan-direction-btn active" data-direction="in">Check IN</button>
-                            <button type="button" class="scan-direction-btn" data-direction="out">Check OUT</button>
-                        </div>
-
-                        <div class="scan-camera-frame">
-                            <div id="scan-camera-box"></div>
-                            <div id="scan-camera-placeholder" class="scan-camera-placeholder">
-                                Tap "Start Camera" to begin scanning student QR codes.
-                            </div>
-                        </div>
-
-                        <div class="scan-camera-controls">
-                            <button type="button" id="btn-scan-start" class="btn-scan-camera">Start Camera</button>
-                            <button type="button" id="btn-scan-stop" class="btn-scan-camera btn-scan-stop hidden">Stop Camera</button>
-                        </div>
-
-                        <div id="scan-feedback" class="scan-feedback">
-                            <span id="scan-feedback-title" class="scan-feedback-title">Ready</span>
-                            <span id="scan-feedback-sub" class="scan-feedback-sub">Scan a student's QR code to begin.</span>
-                        </div>
-
-                        <form id="scan-manual-form" class="scan-manual-entry">
-                            <input type="text" id="scan-manual-input" placeholder="No QR? Type LRN manually..." autocomplete="off">
-                            <button type="submit">Log</button>
-                        </form>
-
-                        <div class="scan-stats-row">
-                            <div class="scan-stat-card">
-                                <div class="scan-stat-value" id="scan-stat-total">0</div>
-                                <div class="scan-stat-label">Scans Today</div>
-                            </div>
-                            <div class="scan-stat-card">
-                                <div class="scan-stat-value" id="scan-stat-present">0</div>
-                                <div class="scan-stat-label">Currently In</div>
-                            </div>
-                        </div>
-
                     </div>
 
                 </div>
@@ -1055,7 +869,7 @@
                         <div class="system-status-icon" id="system-status-icon-full">&#10003;</div>
                         <div class="system-status-body">
                             <h3 id="system-status-title-full">All Systems Normal</h3>
-                            <p id="system-status-detail-full">55 facilities monitored &middot; no active emergencies detected</p>
+                            <p id="system-status-detail-full">56 facilities monitored &middot; no active emergencies detected</p>
                         </div>
                     </div>
 
@@ -1132,11 +946,11 @@
                     </div>
                     <div class="info-card">
                         <h3>About RescuePriority</h3>
-                        <p>RescuePriority is the MCNHS Emergency Operations Center dashboard. It monitors 55 campus facilities in real time via an ESP32-linked Firebase backend, logs every emergency as a permanent incident record, and surfaces analytics on response activity.</p>
+                        <p>RescuePriority is the MCNHS Emergency Operations Center dashboard. It monitors 56 campus facilities in real time via an ESP32-linked Firebase backend, logs every emergency as a permanent incident record, and surfaces analytics on response activity.</p>
                     </div>
                     <div class="info-card">
                         <h3>Data Source</h3>
-                        <p>Facility status, incident records, and adviser assignments are read directly from Firebase Realtime Database (<code>classrooms/</code> and <code>incidents/</code>) — nothing on this page is hard-coded or simulated.</p>
+                        <p>Live campus alerts and reports come from Firebase. Analytics also includes separate simulations and manuscript figures.</p>
                     </div>
                     <div class="info-card">
                         <h3>Push Notifications</h3>
@@ -1159,11 +973,11 @@
                     <div class="info-card">
                         <h3>Navigating RescuePriority</h3>
                         <ul>
-                            <li><strong>Command Center</strong> — the landing screen. Answers "what is happening right now" with KPIs, system status, the Live Campus Update carousel, recent incidents, and quick actions.</li>
+                            <li><strong>Command Center</strong> — check the map, review active alerts, and open recent reports.</li>
                             <li><strong>Dashboard</strong> — incident trend charts (by classroom, by status).</li>
-                            <li><strong>Campus Map</strong> — the interactive blueprint of all 55 facilities. Click any room for full details and emergency controls.</li>
+                            <li><strong>Campus Map</strong> — the interactive blueprint of all 56 facilities. Click any room for full details and emergency controls.</li>
                             <li><strong>Incident Log</strong> — permanent history of every emergency, with a timeline for each.</li>
-                            <li><strong>Analytics</strong> — deeper analysis: incident volume over time, active vs. resolved trend, top classrooms, resolution time, and time of day.</li>
+                            <li><strong>Analytics</strong> — select a month to see daily reports, incident types, and locations. Use Data to switch sources. Select the Daily reports heading to change charts.</li>
                             <li><strong>AI Assistant</strong> — a live, read-only operations assistant grounded in current RescuePriority data.</li>
                         </ul>
                     </div>
@@ -1184,7 +998,7 @@
             </div>
 
             <!-- Live Feed Preview Box -->
-            <div id="modal-image-container" class="preview-box"></div>
+
 
             <!-- Details List -->
             <div class="modal-details-grid">
@@ -1370,7 +1184,7 @@
                 <div class="field-group field-full">
                     <label for="student-field-photoUrl">Photo URL (optional)</label>
                     <input type="url" id="student-field-photoUrl" placeholder="https://... link to a hosted photo">
-                    <span class="field-hint">Paste a link to a photo hosted elsewhere (Drive, Firebase Storage, etc.). Shown on the Kiosk Display when this student checks in/out.</span>
+                    <span class="field-hint">Paste a link to a photo hosted elsewhere (Drive, Firebase Storage, etc.).</span>
                 </div>
 
                 <div class="field-group field-full">
@@ -1447,7 +1261,6 @@
                         <option value="alpha-asc">Alphabetical (A–Z)</option>
                         <option value="alpha-desc">Alphabetical (Z–A)</option>
                         <option value="incidents-desc">Most Incidents</option>
-                        <option value="violations-desc">Most Violations</option>
                     </select>
                 </label>
             </div>
@@ -1458,11 +1271,7 @@
                         <tr>
                             <th>Name</th>
                             <th>LRN</th>
-                            <th data-hide-group="attendance">Status</th>
-                            <th data-hide-group="attendance">Late/On-time</th>
-                            <th>Violations</th>
                             <th>Incidents</th>
-                            <th data-hide-group="attendance">Last Scan</th>
                             <th>Actions</th>
                         </tr>
                     </thead>
@@ -1475,7 +1284,7 @@
         </div>
     </div>
 
-    <!-- STUDENT DETAIL PAGE (Overview / Violations / Incidents / Timeline tabs) —
+    <!-- STUDENT DETAIL PAGE (Overview and incidents) —
          full-screen workspace opened from the Section Roster's "View" action. -->
     <div id="student-detail-modal" class="student-detail-page hidden" aria-hidden="true">
         <div class="student-detail-page-shell">
@@ -1495,7 +1304,6 @@
                     <p class="section-detail-subtitle" id="student-detail-subtitle">--</p>
                     <div class="student-detail-meta-row">
                         <span class="student-detail-meta-chip" id="student-detail-lrn-chip">LRN: --</span>
-                        <span class="student-detail-meta-chip" id="student-detail-status-chip">Attendance: --</span>
                     </div>
                 </div>
             </section>
@@ -1530,335 +1338,7 @@
     <script type="module" src="auth.js"></script>
     <script type="module" src="script.js"></script>
     <script type="module" src="emergency-alert.js"></script>
-    <script type="module" id="rp-phone-map">
-// Enhance the existing admin blueprint only on phone-sized touch screens.
-// Keep the original cards, event listeners, status badges and Firebase bindings.
-const phone = matchMedia("(pointer: coarse) and (max-width: 700px), (pointer: coarse) and (max-height: 550px) and (max-width: 1000px)");
-const byId = id => document.getElementById(id);
-const view = byId("campus-map-view");
-const shell = document.querySelector(".app-shell");
-const map = byId("campus-blueprint");
-
-let unmount;
-function updateMode() {
-    if (phone.matches) {
-        if (!unmount && map && view && shell) unmount = mount();
-    } else if (unmount) {
-        unmount();
-        unmount = undefined;
-    }
-}
-// script.js builds the room cards in its earlier DOMContentLoaded callback.
-document.addEventListener("DOMContentLoaded", updateMode, {once:true});
-phone.addEventListener("change", updateMode);
-
-function mount() {
-    const css = document.createElement("style");
-    css.textContent = `
-/* Loaded only for the phone viewer. The existing map remains the live source. */
-.rp-map-shown #campus-map-view .school-map-section {padding:9px;min-width:0}
-.rp-map-shown #campus-map-view .section-header {order:2;border:0;padding:0;margin:10px 0 0;justify-content:flex-end}
-.rp-map-shown #campus-map-view .section-header h2 {display:none}
-.rp-map {display:flex;flex-direction:column;gap:8px;min-width:0;height:68vh;height:68dvh;container:mapframe / size;color:#fff8fb;font:500 14px/1.22 -apple-system,BlinkMacSystemFont,Arial,sans-serif;box-sizing:border-box}
-.rp-map,.rp-map * {box-sizing:border-box}
-.rp-map-open {overflow:hidden;overscroll-behavior:none}
-.rp-map.rp-expanded {position:fixed;inset:0;z-index:900;height:100vh;height:100dvh;width:100%;background:#181019;padding:max(6px,env(safe-area-inset-top)) max(9px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(9px,env(safe-area-inset-left))}
-.rp-map-turned .rp-map.rp-expanded,.rp-map-turned .modal-overlay:not(.hidden) {
-    top:50%;left:50%;bottom:auto;right:auto;position:fixed;width:100vh;width:100dvh;height:100vw;transform:translate(-50%,-50%) rotate(90deg);
-    padding:max(6px,env(safe-area-inset-right)) max(9px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left)) max(9px,env(safe-area-inset-top))
-}
-.rp-map-bar,.rp-map-footer,.rp-map-buttons,.rp-map-zoom,.rp-map button {display:flex;align-items:center;gap:6px}
-.rp-map-bar,.rp-map-footer {justify-content:space-between}
-.rp-map-bar strong {font-size:clamp(15px,5cqw,20px);letter-spacing:-.5px}
-.rp-map button {background:#342332;color:#ffe7f4;font:inherit;font-weight:650;cursor:pointer;border:1px solid #67425b;border-radius:10px;padding:6px 10px;min-height:39px;justify-content:center}
-.rp-map button[data-tool=expand] {background:#ff98c6;border-color:transparent;color:#381029}
-.rp-map button[data-tool=rotate][aria-pressed=true] {color:#ff9ec6;border-color:#ff9ec6}
-.rp-map-zoom {gap:0}
-.rp-map-zoom button {min-width:40px;border-radius:0;font-size:19px}
-.rp-map-zoom button:first-child {border-radius:10px 0 0 10px}
-.rp-map-zoom button:last-child {border-radius:0 10px 10px 0}
-.rp-map-zoom [data-tool=fit] {font-size:14px;padding-inline:4px;width:48px;color:#ffafd0;border-inline:0}
-.rp-map-zoom button:disabled {color:#ae95a7}
-.rp-map button[data-tool=alerts] {background:#601e35;color:#ffdcde;border-color:#a4455a;white-space:nowrap;max-width:48%;overflow:hidden}
-.rp-map button[data-tool=alerts]:disabled {background:transparent;border-color:transparent;color:#d3bdcd;cursor:default}
-.rp-map-scroll {overflow:auto;flex:1;min-height:0;min-width:0;overscroll-behavior:contain;border:1px solid #634558;border-radius:12px;background:#201720;scrollbar-width:thin}
-/* Fixed student picker geometry. Keep every dimension in the same
-   coordinate space, including the gaps between rooms. */
-.rp-map-scroll {display:flex;background:#1b141c}
-.rp-map-sheet {position:relative;flex:none;overflow:hidden;margin:auto}
-.rp-map #campus-blueprint {
-    display:flex;flex-direction:column;gap:8px;position:absolute;
-    top:0;left:0;width:900px;min-width:900px;height:506.05px;
-    transform-origin:0 0;transform:scale(var(--rp-scale,1));
-    padding:13.6px;border:1px solid #543b50;border-radius:10px;background:#201720;
-}
-.rp-map .wing {display:flex;gap:6.4px;margin:0;min-width:0;min-height:0;align-items:stretch}
-.rp-map .wing-top {height:62px;flex-wrap:nowrap}
-.rp-map .wing-bottom {margin-left:320px;width:50%;height:52px;flex-wrap:nowrap}
-.rp-map .blueprint-middle {display:flex;gap:9.6px;height:346.86px}
-.rp-map .wing-left,.rp-map .wing-right {width:170px;flex:none;flex-direction:column}
-.rp-map .room-card {
-    flex:1;min-width:0;min-height:0;display:flex;align-items:center;justify-content:center;
-    padding:0;background:#362a38;border:1px solid #665163;border-radius:6px;color:white;
-    font:700 14px/1.06 Arial,sans-serif;letter-spacing:0;text-align:center;touch-action:manipulation;
-}
-.rp-map .room-card:focus-visible {outline:2px solid #ff9ccc;outline-offset:-2px}
-.rp-map .room-card .room-number,.rp-map .room-status-badge {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
-.rp-map .rp-map-code {white-space:normal;max-width:100%;overflow-wrap:normal}
-.rp-map .wing-top .rp-map-code {font-size:13px}
-.rp-map .courtyard-area {
-    flex:1;display:flex;flex-direction:column;position:relative;align-items:flex-start;justify-content:center;
-    padding:38.4px 9.6px 9.6px 17.6px;gap:8px;min-width:0;
-    background:radial-gradient(#604b5e8a 1px, transparent 1.1px) 0 0/12px 12px,#221722;border:1px solid #55364d;border-radius:8px
-}
-.rp-map .shs-cluster {display:flex;flex-direction:column;gap:6.4px;background:#30202e;width:48%;padding:6.4px;border:1px solid #80536d;border-radius:8px}
-.rp-map .shs-tier-label {color:#ffbada;line-height:14px;height:14px;letter-spacing:.6px;font-size:13px;padding-left:2.4px}
-.rp-map .shs-tier {display:flex;gap:6.4px;height:48px}
-.rp-map .shs-tier .room-card {background:#492f44;border-color:#805779;font-size:12px}
-.rp-map .courtyard-gym-slot {position:absolute;top:50%;right:16px;transform:translateY(-50%);width:108px;height:168px;margin:0}
-.rp-map .room-card-gym {width:100%;height:100%;background:#402e50;border-color:#826199;color:#ebd6ff;font-size:17px;letter-spacing:2px}
-.rp-map .room-card.emergency-active {color:white;background:#d92346!important;border-color:#ffb2c2!important;animation:none!important;box-shadow:0 0 8px #ff4e7859}
-.rp-map .room-card.emergency-wide {background:#991226!important}
-.rp-map .room-card.emergency-active::after {content:"";position:absolute;right:3px;top:3px;width:6px;height:6px;border-radius:100%;background:white}
-@container mapframe (width < 350px) {
-    .rp-map .rp-map-buttons button {font-size:12px;gap:4px;padding:5px 7px}
-    .rp-map .rp-map-buttons svg {width:15px}
-    .rp-map .rp-map-bar strong {font-size:14px}
-}
-@container mapframe (width < 285px) {
-    .rp-map .rp-map-bar {flex-wrap:wrap}
-    .rp-map button[data-tool=alerts] {font-size:12px;padding:4px}
-}
-@container mapframe (aspect-ratio > 1.6) and (width > 580px) {
-    .rp-map .rp-map-bar {padding-left:0}
-    .rp-map .rp-map-footer {position:absolute;top:0;left:50%;transform:translateX(-50%);gap:12px}
-    .rp-map .rp-map-footer button {font-size:13px;min-height:39px}
-    .rp-map .rp-map-footer .rp-map-zoom button {font-size:16px}
-    .rp-map .rp-map-bar strong {font-size:17px}
-}
-.rp-map-open .emergency-alert-banner,.rp-map-open #emergency-toast-stack {display:none}
-.rp-map-open .emergency-alert-frame {box-shadow:inset 0 0 0 3px #e3415c;animation:none}
-.rp-map-open .rp-map #silence-all {position:static;transform:none;max-width:100%;margin:auto;min-height:34px;padding:6px 10px;font-size:13px;border:1px solid #ea6e85;width:100%}
-.rp-map-shown #room-modal {backdrop-filter:none;background:rgba(0,0,0,.25);align-items:flex-end}
-.rp-map-shown #room-modal .modal-card {margin:0 auto;width:100%;max-width:560px;max-height:56%;padding:15px;gap:12px;overscroll-behavior:contain}
-.rp-map-shown #room-modal .modal-card>* {flex-shrink:0}
-.rp-map-shown #room-modal .modal-header {margin-right:34px}
-.rp-map-shown #room-modal .modal-actions {order:-1;gap:7px}
-.rp-map-shown #room-modal .modal-header {order:-2}
-.rp-map-shown #room-modal .btn {min-height:40px;font-size:12px;padding:6px}
-.rp-map-shown #room-modal .preview-box {order:2}
-.rp-map-shown #room-modal:not(.hidden) {z-index:1000000}
-.rp-map-shown #reporter-modal:not(.hidden),.rp-map-shown #resolve-modal:not(.hidden) {z-index:1000001}
-.rp-map-open .modal-overlay .modal-card {max-height:95%}
-/* Use the safe edge of the viewer when combining the two toolbars. */
-@container mapframe (aspect-ratio > 1.6) and (width > 580px) {
-    .rp-expanded .rp-map-footer {top:max(6px,env(safe-area-inset-top));left:46%}
-    .rp-map-turned .rp-expanded .rp-map-footer {top:max(6px,env(safe-area-inset-right))}
-    .rp-map:not(.rp-expanded) .rp-map-footer {position:static;transform:none}
-}
-.rp-map-shown #room-modal .btn-ack {color:#ffd37b}
-.rp-map-shown #room-modal .btn-notify-help {color:#a0f5d2}
-.rp-map-shown #room-modal .modal-card {padding-bottom:max(14px,env(safe-area-inset-bottom))}
-.rp-map-shown #room-modal .modal-card .modal-details-grid {display:grid;grid-template-columns:1fr;gap:5px}
-.rp-map-shown #room-modal .modal-actions {margin-top:0}
-
-.rp-map-zoom [data-tool=actual] {font-size:13px;min-width:38px;padding:4px;border-right:0}
-.rp-map-zoom [aria-pressed=true] {background:#5a324b;color:#ffd8ec}
-.rp-map .rp-map-footer [data-tool=alerts] {min-width:0;font-size:13px;padding:4px 7px}
-@container mapframe (width < 330px) {
- .rp-map .rp-map-zoom button {min-width:32px;width:33px;padding-inline:1px}
- .rp-map .rp-map-footer [data-tool=alerts] {font-size:12px}
-}
-.rp-map .wing-bottom {align-items:center}
-.rp-map .wing-bottom .room-card {height:23.05px}
-.rp-map:not(.rp-expanded) {height:clamp(270px,52vw,440px)}
-.rp-map .rp-map-scroll {position:relative}
-.rp-map .rp-map-footer button[aria-pressed=true] {color:#ffd3ea;background:#683854}
-.rp-map .rp-map-guide {display:none}
-@container mapframe (orientation:portrait) and (min-height:605px) {
-    .rp-map .rp-map-guide {display:block;font-size:12px;color:#d1becb;text-align:center;line-height:1.5}
-}
-`;
-    document.head.append(css);
-    const root = document.createElement("section");
-    root.className = "rp-map";
-    root.setAttribute("aria-label", "Interactive campus map");
-    const paths = {
-        expand: "M8 3H3V8 M16 3h5v5 M3 16v5h5 M16 21h5v-5",
-        shrink: "M8 3v5H3 M16 3v5h5 M3 16h5v5 M16 21v-5h5",
-        rotate: "M3 10a9 9 0 0 1 15-5l3 3M21 3v5h-5 M21 14a9 9 0 0 1-15 5l-3-3M3 21v-5h5"
-    };
-    function icon(name) {
-        return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[name]+'"/></svg>';
-    }
-    root.innerHTML = `
-        <div class="rp-map-bar">
-            <strong>Campus map</strong>
-            <div class="rp-map-buttons">
-                <button type="button" data-tool="rotate">${icon("rotate")}Rotate</button>
-                <button type="button" data-tool="expand"></button>
-            </div>
-        </div>
-        <div class="rp-map-scroll"><div class="rp-map-sheet"></div></div>
-        <div class="rp-map-guide">Swipe to move around the map. Tap Fit to see all rooms.</div>
-        <div class="rp-map-footer">
-            <button type="button" data-tool="alerts" aria-live="polite"></button>
-            <div class="rp-map-zoom">
-                <button type="button" data-tool="minus" aria-label="Zoom out">−</button>
-                <button type="button" data-tool="fit" aria-label="Fit entire map">Fit</button>
-                <button type="button" data-tool="actual" aria-label="Original student map size">1:1</button>
-                <button type="button" data-tool="plus" aria-label="Zoom in">+</button>
-            </div>
-        </div>`;
-    const scroll = root.querySelector(".rp-map-scroll");
-    const tool = name => root.querySelector('[data-tool="'+name+'"]');
-    const anchor = document.createComment("campus blueprint");
-    map.before(anchor);
-    anchor.after(root);
-    const sheet = root.querySelector(".rp-map-sheet");
-    sheet.append(map);
-    const original = new Map();
-    const short = {"Facility Room":"F.R.", "9-A OFFICE":"9-A", "P. OFFICE":"P. Office", "SSIG OFFICE":"SSIG", "SCIENCE LAB":"Sci Lab", "COMP LAB":"ICT", "CANTEEN":"Canteen", "CLINIC":"Clinic"};
-    for (const card of map.querySelectorAll(".room-card")) {
-        const label = card.querySelector(".room-number");
-        const full = label.textContent.trim();
-        original.set(card,[card.getAttribute("title"),card.getAttribute("role"),card.getAttribute("tabindex")]);
-        card.title = full;
-        card.setAttribute("role","button");
-        card.tabIndex = 0;
-        const slim = document.createElement("span");
-        slim.className = "rp-map-code";
-        slim.setAttribute("aria-hidden","true");
-        const code = short[full] || full;
-        if (card.closest(".shs-tier") && /^1[12]-/.test(code)) {
-            const [grade, name] = code.split("-");
-            slim.append(grade, document.createElement("br"), name.slice(0,4));
-        } else slim.textContent = code;
-        if (code.length > 7) slim.classList.add("rp-long");
-        card.append(slim);
-    }
-    let full = false, turned = false, zoom = null, nextAlert = 0;
-    const body = document.body;
-    const stopButton = byId("silence-all");
-    const stopPlace = document.createComment("siren control");
-    stopButton?.before(stopPlace);
-    const visible = () => !view.classList.contains("hidden") && !shell.classList.contains("hidden");
-    const activeRooms = () => Array.from(map.querySelectorAll(".emergency-active"));
-    function updateAlerts() {
-        const active = activeRooms();
-        const jump = tool("alerts");
-        jump.textContent = active.length === 1 ? "Alert · "+active[0].title :
-            active.length ? active.length+" alerts" : map.querySelectorAll(".room-card").length+" rooms";
-        jump.disabled = !active.length;
-        jump.title = active.length ? "View active room" : "No active rooms";
-    }
-    // Null requests a fit. 1 is the student form's original size.
-    function setZoom(level) {
-        if (!scroll.clientWidth || !scroll.clientHeight) return;
-        const fit = Math.min(scroll.clientWidth / map.offsetWidth, scroll.clientHeight / 506.05);
-        const last = Number(root.style.getPropertyValue("--rp-scale")) || 1;
-        const cx = scroll.scrollWidth > scroll.clientWidth ? (scroll.scrollLeft+scroll.clientWidth/2)/last : map.offsetWidth/2;
-        const cy = scroll.scrollHeight > scroll.clientHeight ? (scroll.scrollTop+scroll.clientHeight/2)/last : 253;
-        const scale = Math.min(3, Math.max(fit,level ?? fit));
-        zoom = (level === null || scale === fit) ? null : scale;
-        root.style.setProperty("--rp-scale",scale);
-        sheet.style.width = map.offsetWidth*scale+"px";
-        sheet.style.height = 506.05*scale+"px";
-        tool("minus").disabled = zoom === null;
-        tool("plus").disabled = scale >= 3;
-        tool("actual").setAttribute("aria-pressed",String(scale === 1));
-        tool("fit").setAttribute("aria-pressed",String(zoom === null));
-        const start = level === 1 && last !== 1;
-        root.querySelector(".rp-map-guide").textContent = zoom === null ? "Tap 1:1 for the student map’s original size." : "Swipe to move around the map. Tap Fit to see all rooms.";
-        // Keep the current location on rotation and initial stylesheet load.
-        if (last === scale) return;
-        scroll.scrollLeft = start ? 0 : cx*scale-scroll.clientWidth/2;
-        scroll.scrollTop = start ? 0 : cy*scale-scroll.clientHeight/2;
-    }
-    const resize = new ResizeObserver(()=>setZoom(zoom));
-    resize.observe(scroll);
-    function display(expanded, rotate=false) {
-        const entering = expanded && !full;
-        full = expanded && visible();
-        turned = full && rotate;
-        body.classList.toggle("rp-map-open", full);
-        body.classList.toggle("rp-map-turned", turned);
-        root.classList.toggle("rp-expanded", full);
-        if (full) {
-            if (root.parentNode !== body) body.append(root);
-            if (stopButton) root.append(stopButton);
-        } else {
-            if (root.previousSibling !== anchor) anchor.after(root);
-            if (stopButton) stopPlace.after(stopButton);
-        }
-        const expand = tool("expand");
-        expand.innerHTML = full ? icon("shrink")+"Exit" : icon("expand")+"Full screen";
-        expand.setAttribute("aria-label",full ? "Exit full screen" : "Full screen");
-        tool("rotate").setAttribute("aria-pressed",String(turned));
-        if (entering) zoom = 1;
-        if (!full) zoom = null;
-        setZoom(zoom);
-        if (entering) scroll.scrollTo(0,0);
-    }
-    tool("expand").onclick = () => display(!full);
-    tool("rotate").onclick = () => display(true,!turned);
-    tool("minus").onclick = () => setZoom(Number(root.style.getPropertyValue("--rp-scale"))-.35);
-    tool("plus").onclick = () => setZoom(Number(root.style.getPropertyValue("--rp-scale"))+.35);
-    tool("actual").onclick = () => { setZoom(1); scroll.scrollTo(0,0); };
-    tool("fit").onclick = () => setZoom(null);
-    tool("alerts").onclick = () => {
-        const active = activeRooms();
-        if (active.length) {
-            const card = active[nextAlert++ % active.length];
-            card.scrollIntoView({block:"center",inline:"center"});
-            card.click();
-        }
-    };
-    root.addEventListener("keydown", event => {
-        if (event.target.matches(".room-card") && ["Enter"," "].includes(event.key)) {
-            event.preventDefault();
-            event.target.click();
-        }
-    });
-    const orientation = matchMedia("(orientation: landscape)");
-    // Use the actual viewport when the OS turns. Otherwise the rotate
-    // control swaps and turns the whole viewer, including its touch targets.
-    const orient = () => display(full,false);
-    orientation.addEventListener("change", orient);
-    function escape(event) {
-        if (event.key === "Escape" && full && !document.querySelector(".modal-overlay:not(.hidden)")) display(false);
-    }
-    document.addEventListener("keydown", escape);
-    function syncView() {
-        if (!visible() && full) display(false);
-        body.classList.toggle("rp-map-shown", visible());
-    }
-    const changes = new MutationObserver(syncView);
-    for (const el of [view,shell]) changes.observe(el,{attributes:true,attributeFilter:["class"]});
-    const alerts = new MutationObserver(updateAlerts);
-    alerts.observe(map,{subtree:true,attributes:true,attributeFilter:["class"]});
-    display(false);
-    syncView();
-    updateAlerts();
-    return () => {
-        changes.disconnect();
-        alerts.disconnect();
-        resize.disconnect();
-        orientation.removeEventListener("change",orient);
-        document.removeEventListener("keydown",escape);
-        display(false);
-        body.classList.remove("rp-map-shown");
-        for (const [card,attrs] of original) {
-            card.querySelector(".rp-map-code").remove();
-            ["title","role","tabindex"].forEach((key,i) => attrs[i]===null?card.removeAttribute(key):card.setAttribute(key,attrs[i]));
-        }
-        stopPlace.remove();
-        anchor.replaceWith(map);
-        root.remove();
-        css.remove();
-    };
-}
-    </script>
+    <script type="module" src="phone-map.js"></script>
     <script type="module" src="insights.js"></script>
     <script type="module" src="weather.js"></script>
     <script type="module" src="calendar.js"></script>
@@ -1866,8 +1346,6 @@ function mount() {
     <script type="module" src="ai-assistant.js"></script>
     <script type="module" src="ai-widget.js"></script>
     <script type="module" src="students.js"></script>
-    <script type="module" src="scan-attendance.js"></script>
-    <script type="module" src="violations.js"></script>
     <script type="module" src="student-incident-panel.js"></script>
     <script type="module" src="latency-test.js"></script>
     <script type="module" src="facilities-test.js"></script>

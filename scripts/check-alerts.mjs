@@ -33,21 +33,38 @@ handlers.notificationclick({notification:{close(){}},waitUntil});
 await done;
 assert(focused);
 const src=read("emergency-alert.js");
-const ctx=vm.createContext({incidents:[],acknowledgedSirens:new Set(),document:{getElementById:()=>({})}});
+const ctx=vm.createContext({incidents:[],acknowledgedSirens:new Set()});
 const run=code=>vm.runInContext(code,ctx);
-run(src.slice(src.indexOf("let alarmContext;"),src.indexOf("function setupAlarm()")));
-run("alarmContext={state:'running',createBufferSource:()=>({start(){},stop(){},connect(){},disconnect(){}})}");
-const ringing=()=>run("syncBuzz(); !!alarmSource?.loop");
-assert(!ringing());
+run(src.slice(src.indexOf("function createSirenBuffer"),src.indexOf("function setupAlarm()")));
+for(const rate of [44100,48000]) {
+    const samples=new Float32Array(rate);
+    ctx.audio={sampleRate:rate,createBuffer:()=>({getChannelData:()=>samples})};
+    run("createSirenBuffer(audio)");
+    // Every 10 ms window has sound, including the loop seam.
+    const n=rate/100;
+    for(let start=-Math.floor(n/2);start<rate;start+=n){
+        let energy=0;
+        for(let i=start;i<start+n;i++){
+            const sample=samples[(i+rate)%rate];
+            assert(Math.abs(sample)<1);
+            energy+=sample*sample;
+        }
+        assert(Math.sqrt(energy/n)>0.45);
+    }
+    assert(Math.abs(samples[0]-samples[rate-1])<0.17);
+}
+const pending=()=>run("pendingSirens().length");
+assert.equal(pending(),0);
 ctx.incidents.push({key:"a",status:"Active",helpNotifiedAt:1});
-assert(ringing());
-ctx.incidents.push({key:"b",status:"Active"});
-ctx.acknowledgedSirens.add("a");
-assert(ringing());
+assert.equal(pending(),0);
+ctx.incidents.push({key:"b",status:"Active"},{key:"c",status:"Active"});
+assert.equal(pending(),2);
 ctx.acknowledgedSirens.add("b");
-assert(!ringing());
-ctx.incidents.push({key:"c",status:"Active"});
-assert(ringing());
+assert.equal(pending(),1);
+ctx.incidents[2].helpNotifiedAt=2;
+assert.equal(pending(),0);
+delete ctx.incidents[2].helpNotifiedAt;
+assert.equal(pending(),1);
 ctx.incidents[2].status="Resolved";
-assert(!ringing());
-console.log("Passed mocked push, notification click and siren checks");
+assert.equal(pending(),0);
+console.log("Passed push, notification click, continuous waveform and incident checks");

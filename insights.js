@@ -22,7 +22,6 @@
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 import { firebaseApp, database, SCHOOL_FACILITIES, isClassroomFacility, displayFacilityName } from "./script.js";
 import { sectionsState, studentsState } from "./students.js";
-import { violationsState } from "./violations.js";
 import { ref, onValue, get, runTransaction } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
 
 const incidentsRootRef = ref(database, "incidents");
@@ -62,16 +61,8 @@ function setupIncidentsListener() {
     );
 }
 
-/* Top Sections chart depends on sections/students/violations, not just
-   incidents/ — those already have live listeners in students.js and
-   violations.js (whose exported state this file reads), but nothing here
-   was re-running buildOrUpdateCharts() when THEY changed without an
-   incidents/ update too. These three thin listeners exist purely as a
-   "something changed, re-render" trigger — they ignore their own snapshot
-   and read sectionsState/computeSectionStats (already kept live by
-   students.js) instead of keeping a second copy of the data. */
 function setupSectionRiskRefreshTriggers() {
-    ["sections", "students", "violations"].forEach((path) => {
+    ["sections", "students"].forEach((path) => {
         onValue(ref(database, path), () => queueMicrotask(() => { if (!filePreview) refreshAnalytics(); }));
     });
 }
@@ -139,7 +130,7 @@ function getPalette() {
         textSecondary: themeColor("--text-secondary", "#6B6470"),
         border: themeColor("--border-color", "#E4E1E6"),
         bgCard: themeColor("--bg-card", "#FFFFFF"),
-        fontFamily: "'Inter', system-ui, sans-serif"
+        fontFamily: "'Poppins', system-ui, sans-serif"
     };
 }
 
@@ -338,24 +329,10 @@ function buildClassroomSeries(validIncidents) {
 
 /* ==========================================================================
    TOP CLASSROOMS (Analytics — horizontal bar, top 5)
-   Deliberately a separate builder from buildClassroomSeries above rather
-   than a shared one with a `limit` argument: this one reverses the sorted
-   order before returning, because Chart.js draws a horizontal bar's first
-   array entry at the BOTTOM of the y-axis, and the reversed order is wrong
-   for the Command Center's list (which expects highest-first).
 ========================================================================== */
 function buildTopClassroomsSeries(validIncidents, limit = 5) {
-    const counts = new Map();
-    validIncidents.filter(isClassroomIncident).forEach(inc => {
-        const name = safeClassroomName(inc);
-        counts.set(name, (counts.get(name) || 0) + 1);
-    });
-
-    const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).reverse();
-    return {
-        labels: sorted.map(([name]) => name),
-        data: sorted.map(([, count]) => count)
-    };
+    const {labels, data} = buildClassroomSeries(validIncidents);
+    return {labels: labels.slice(0,limit), data: data.slice(0,limit)};
 }
 
 /* ==========================================================================
@@ -435,38 +412,24 @@ function buildStatusSeries(validIncidents) {
     return { labels: ["Active", "Resolved"], data: [active, resolved] };
 }
 
-/* ==========================================================================
-   TOP SECTIONS — INCIDENTS & VIOLATIONS (Analytics — grouped horizontal bar)
-   Reads students.js's computeSectionStats() — the exact same per-section
-   incident/violation counts used by the "Highest Incidents" / "Highest
-   Violations" sort in Students & Sections — so this chart's ranking never
-   disagrees with that sort. Sections with zero of both are left off rather
-   than padding the chart with rows that carry no signal.
-========================================================================== */
 function buildSectionRiskSeries(validIncidents, limit = 8) {
-    if (filePreview) return {labels:[], incidentData:[], violationData:[], hasData:false};
+    if (filePreview) return {labels:[], incidentData:[], hasData:false};
     const rows = Object.entries(sectionsState).map(([id, section]) => {
         const room = SCHOOL_FACILITIES.find(f => f.id === section?.facilityId)?.name;
         const ids = new Set(Object.keys(studentsState).filter(k => studentsState[k]?.sectionId === id));
         const incidentCount = validIncidents.filter(inc =>
             ids.has(inc.studentId) || (room && inc.roomWide && inc.classroom === room)).length;
-        let violationCount = 0;
-        for (const student of ids) {
-            violationCount += (violationsState[student] || []).filter(v => inRange(v.timestamp)).length;
-        }
-        return {label:section?.name || "Unnamed", incidentCount, violationCount};
+        return {label:section?.name || "Unnamed", incidentCount};
     });
 
     const sorted = rows
-        .filter((r) => r.incidentCount > 0 || r.violationCount > 0)
-        .sort((a, b) => (b.incidentCount + b.violationCount) - (a.incidentCount + a.violationCount))
-        .slice(0, limit)
-        .reverse(); // horizontal bar: first array entry draws at the BOTTOM of the y-axis
+        .filter((r) => r.incidentCount > 0)
+        .sort((a, b) => b.incidentCount - a.incidentCount)
+        .slice(0, limit);
 
     return {
         labels: sorted.map((r) => r.label),
         incidentData: sorted.map((r) => r.incidentCount),
-        violationData: sorted.map((r) => r.violationCount),
         hasData: sorted.length > 0
     };
 }
@@ -514,6 +477,7 @@ function buildOrUpdateCharts() {
     toggleEmptyNote("chart-timeofday-empty", validIncidents.length === 0);
     toggleEmptyNote("chart-section-risk-empty", !sectionRisk.hasData);
 
+    Chart.defaults.animation = false;
     Chart.defaults.font.family = palette.fontFamily;
     Chart.defaults.color = palette.textSecondary;
 
@@ -528,27 +492,7 @@ function buildOrUpdateCharts() {
             if (existing) existing.destroy();
         });
 
-        charts.volume = new Chart(document.getElementById("chart-volume"), {
-            type: "line",
-            data: {
-                labels: volume.labels,
-                datasets: [{
-                    label: "Incidents",
-                    data: volume.data,
-                    borderColor: palette.pink,
-                    backgroundColor: withAlpha(palette.pink, 0.18),
-                    borderWidth: 2,
-                    fill: true,
-                    tension: 0,
-                    pointRadius: ctx => ctx.dataset.data.length <= 2 ? 4 : 0,
-                    pointHoverRadius: 5,
-                    pointHoverBackgroundColor: palette.pink,
-                    pointHoverBorderColor: palette.bgCard,
-                    pointHoverBorderWidth: 2
-                }]
-            },
-            options: volumeAreaOptions(palette)
-        });
+        drawDailyChart(volume,palette);
 
         charts.activeResolved = new Chart(document.getElementById("chart-active-resolved"), {
             type: "line",
@@ -562,7 +506,7 @@ function buildOrUpdateCharts() {
                         backgroundColor: palette.emergency,
                         borderWidth: 2,
                         tension: 0,
-                        pointRadius: 2.5,
+                        pointRadius: 0, pointHoverRadius: 4,
                         pointBackgroundColor: palette.emergency
                     },
                     {
@@ -572,7 +516,7 @@ function buildOrUpdateCharts() {
                         backgroundColor: palette.safe,
                         borderWidth: 2,
                         tension: 0,
-                        pointRadius: 2.5,
+                        pointRadius: 0, pointHoverRadius: 4,
                         pointBackgroundColor: palette.safe
                     }
                 ]
@@ -584,7 +528,7 @@ function buildOrUpdateCharts() {
             type: "bar",
             data: {
                 labels: topClassrooms.labels,
-                datasets: [{ label: "Incidents", data: topClassrooms.data, backgroundColor: palette.pink, borderRadius: 4 }]
+                datasets: [{ label: "Incidents", data: topClassrooms.data, backgroundColor: palette.pink, maxBarThickness: 28, borderRadius: 4 }]
             },
             options: hBarOptions(palette)
         });
@@ -596,20 +540,20 @@ function buildOrUpdateCharts() {
                 datasets: [{
                     label: "Resolved Incidents",
                     data: resolution.data,
-                    backgroundColor: [palette.safe, palette.safe, palette.warning, palette.warning, palette.emergency, palette.emergency],
-                    borderRadius: 4
+                    backgroundColor: palette.pink,
+                    maxBarThickness: 28, borderRadius: 4
                 }]
             },
-            options: baseBarOptions(palette, false)
+            options: hBarOptions(palette)
         });
 
         charts.timeOfDay = new Chart(document.getElementById("chart-timeofday"), {
             type: "bar",
             data: {
                 labels: timeOfDay.labels,
-                datasets: [{ label: "Incidents", data: timeOfDay.data, backgroundColor: palette.pinkDark, borderRadius: 4 }]
+                datasets: [{ label: "Incidents", data: timeOfDay.data, backgroundColor: palette.pinkDark, maxBarThickness: 28, borderRadius: 4 }]
             },
-            options: baseBarOptions(palette, false)
+            options: hBarOptions(palette)
         });
 
         charts.sectionRisk = new Chart(document.getElementById("chart-section-risk"), {
@@ -617,8 +561,7 @@ function buildOrUpdateCharts() {
             data: {
                 labels: sectionRisk.labels,
                 datasets: [
-                    { label: "Incidents", data: sectionRisk.incidentData, backgroundColor: palette.pink, borderRadius: 4 },
-                    { label: "Violations", data: sectionRisk.violationData, backgroundColor: palette.warning, borderRadius: 4 }
+                    { label: "Incidents", data: sectionRisk.incidentData, backgroundColor: palette.pink, maxBarThickness: 28, borderRadius: 4 },
                 ]
             },
             options: sectionRiskBarOptions(palette)
@@ -626,12 +569,14 @@ function buildOrUpdateCharts() {
 
         chartsBuilt = true;
     } else {
+        const fills=prepareDailyBars(volume);
+        if(charts.volume.config.type==="bar") charts.volume.data.datasets[0].backgroundColor=fills;
         updateDataset(charts.volume, volume.labels, volume.data);
         updateMultiDataset(charts.activeResolved, activeResolved.labels, [activeResolved.activeData, activeResolved.resolvedData]);
         updateDataset(charts.classroom, topClassrooms.labels, topClassrooms.data);
         updateDataset(charts.resolution, resolution.labels, resolution.data);
         updateDataset(charts.timeOfDay, timeOfDay.labels, timeOfDay.data);
-        updateMultiDataset(charts.sectionRisk, sectionRisk.labels, [sectionRisk.incidentData, sectionRisk.violationData]);
+        updateMultiDataset(charts.sectionRisk, sectionRisk.labels, [sectionRisk.incidentData]);
     }
 }
 
@@ -661,12 +606,13 @@ function buildOrUpdateHomeCharts() {
     const validIncidents = getValidIncidents();
     const palette = getPalette();
 
-    const classroom = buildClassroomSeries(validIncidents);
+    const classroom = buildTopClassroomsSeries(validIncidents);
     const status = buildStatusSeries(validIncidents);
 
-    toggleEmptyNote("chart-home-classroom-empty", validIncidents.length === 0);
+    toggleEmptyNote("chart-home-classroom-empty", !classroom.data.length);
     toggleEmptyNote("chart-home-status-empty", validIncidents.length === 0);
 
+    Chart.defaults.animation = false;
     Chart.defaults.font.family = palette.fontFamily;
     Chart.defaults.color = palette.textSecondary;
 
@@ -683,9 +629,9 @@ function buildOrUpdateHomeCharts() {
                 type: "bar",
                 data: {
                     labels: classroom.labels,
-                    datasets: [{ label: "Incidents", data: classroom.data, backgroundColor: palette.pink, borderRadius: 4 }]
+                    datasets: [{ label: "Incidents", data: classroom.data, backgroundColor: palette.pink, maxBarThickness: 28, borderRadius: 4 }]
                 },
-                options: baseBarOptions(palette, true)
+                options: hBarOptions(palette)
             });
         }
 
@@ -693,6 +639,25 @@ function buildOrUpdateHomeCharts() {
         if (statusCanvas) {
             charts.homeStatus = new Chart(statusCanvas, {
                 type: "doughnut",
+                plugins:[{
+                    id:"reportTotal",
+                    afterDraw({ctx,chartArea:area,data}) {
+                        if(!area) return;
+                        const [active,resolved]=data.datasets[0].data;
+                        statusCanvas.setAttribute("aria-label",active+" active, "+resolved+" resolved");
+                        ctx.save();
+                        ctx.textAlign="center";
+                        ctx.textBaseline="middle";
+                        ctx.fillStyle=palette.textPrimary;
+                        ctx.font="600 22px Poppins, sans-serif";
+                        const x=(area.left+area.right)/2,y=(area.top+area.bottom)/2;
+                        ctx.fillText(String(active+resolved),x,y-7);
+                        ctx.font="400 11px Poppins, sans-serif";
+                        ctx.fillStyle=palette.textSecondary;
+                        ctx.fillText("Reports",x,y+12);
+                        ctx.restore();
+                    }
+                }],
                 data: {
                     labels: status.labels,
                     datasets: [{
@@ -705,9 +670,15 @@ function buildOrUpdateHomeCharts() {
                 options: {
                     responsive: true,
                     maintainAspectRatio: false,
-                    cutout: "62%",
+                    cutout: "76%",
                     plugins: {
-                        legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 11 } } }
+                        legend: { position: "bottom", onClick:()=>{}, labels: {
+                            boxWidth: 9, padding: 16, font: { size: 12 },
+                            generateLabels:chart=>chart.data.labels.map((label,i)=>({
+                                text:label+"  "+chart.data.datasets[0].data[i],
+                                fillStyle:chart.data.datasets[0].backgroundColor[i],lineWidth:0,index:i
+                            }))
+                        } }
                     }
                 }
             });
@@ -768,45 +739,15 @@ function buildActivitySeries(validIncidents, period, offset) {
     return {labels:buckets.labels, data:[...counts.values()],rangeLabel:monthName(key)};
 }
 
-// Two overlapping bubbles (Active / Resolved), sized by share of total,
-// plus a legend with proportional bars — replaces the earlier concentric
-// SVG rings with a "track by location"-style bubble cluster. Still driven
-// by the same buildStatusSeries() data, so it stays tied to the live
-// Firebase incident stream — nothing here is hardcoded.
-function renderStatusRings(status) {
-    const activeBubble = document.getElementById("cc-bubble-active");
-    const resolvedBubble = document.getElementById("cc-bubble-resolved");
-    const activeValueEl = document.getElementById("cc-bubble-active-value");
-    const resolvedValueEl = document.getElementById("cc-bubble-resolved-value");
+// Use labeled bars so a zero count has no filled area.
+function renderStatusBars(status) {
     const legend = document.getElementById("cc-status-rings-legend");
-    if (!activeBubble || !resolvedBubble || !activeValueEl || !resolvedValueEl || !legend) return;
-
+    if (!legend) return;
     const [activeCount, resolvedCount] = status.data;
     const total = activeCount + resolvedCount;
 
     const activePct = total > 0 ? Math.round((activeCount / total) * 100) : 0;
     const resolvedPct = total > 0 ? Math.round((resolvedCount / total) * 100) : 0;
-
-    // Bubble diameter scales with sqrt(share) so AREA (not just radius)
-    // tracks the count — the same convention real bubble charts use.
-    const MIN_D = 64;
-    const MAX_D = 132;
-    const maxCount = Math.max(activeCount, resolvedCount, 1);
-    const sizeFor = count => {
-        const fraction = Math.sqrt(count / maxCount);
-        return Math.round(MIN_D + (MAX_D - MIN_D) * fraction);
-    };
-
-    const activeD = sizeFor(activeCount);
-    const resolvedD = sizeFor(resolvedCount);
-
-    activeBubble.style.width = `${activeD}px`;
-    activeBubble.style.height = `${activeD}px`;
-    resolvedBubble.style.width = `${resolvedD}px`;
-    resolvedBubble.style.height = `${resolvedD}px`;
-
-    activeValueEl.textContent = activeCount;
-    resolvedValueEl.textContent = resolvedCount;
 
     legend.innerHTML = `
         <div class="cc-bubble-legend-row">
@@ -828,7 +769,7 @@ function renderFacilityActivity(validIncidents) {
     const container = document.getElementById("cc-facility-activity-list");
     if (!container) return;
 
-    const classroom = buildClassroomSeries(validIncidents);
+    const classroom = buildTopClassroomsSeries(validIncidents);
     const top = classroom.labels.map((label, i) => ({ label, count: classroom.data[i] })).slice(0, 5);
 
     if (top.length === 0) {
@@ -842,13 +783,14 @@ function renderFacilityActivity(validIncidents) {
         return `
             <div class="cc-facility-row">
                 <div class="cc-facility-row-top">
-                    <span class="cc-facility-name">${facility.label}</span>
+                    <span class="cc-facility-name"></span>
                     <span class="cc-facility-count">${facility.count}</span>
                 </div>
                 <div class="cc-facility-bar-track"><div class="cc-facility-bar-fill" style="width:${pct}%"></div></div>
             </div>
         `;
     }).join("");
+    container.querySelectorAll(".cc-facility-name").forEach((el,i)=>el.textContent=top[i].label);
 }
 
 function buildOrUpdateCommandCenterCharts() {
@@ -860,7 +802,7 @@ function buildOrUpdateCommandCenterCharts() {
     // canvas visibility.
     renderFacilityActivity(validIncidents);
     const status = buildStatusSeries(validIncidents);
-    renderStatusRings(status);
+    renderStatusBars(status);
     const ringsWrap = document.getElementById("cc-status-rings-wrap");
     if (ringsWrap) ringsWrap.classList.toggle("hidden", validIncidents.length === 0);
     toggleEmptyNote("cc-status-empty", validIncidents.length === 0);
@@ -874,6 +816,7 @@ function buildOrUpdateCommandCenterCharts() {
     toggleEmptyNote("chart-cc-activity-empty", !trendData.some(Boolean));
     updateCcTrendRangeLabel(activity.rangeLabel);
 
+    Chart.defaults.animation = false;
     Chart.defaults.font.family = palette.fontFamily;
     Chart.defaults.color = palette.textSecondary;
 
@@ -884,24 +827,11 @@ function buildOrUpdateCommandCenterCharts() {
             if (existing) existing.destroy();
 
             charts.ccActivity = new Chart(activityCanvas, {
-                type: "line",
-                data: {
-                    labels: activity.labels,
-                    datasets: [{
-                        label: "Incidents",
-                        data: trendData,
-                        borderColor: palette.pink,
-                        backgroundColor: "rgba(255, 102, 196, 0.16)",
-                        borderWidth: 2.5,
-                        fill: true,
-                        tension: 0,
-                        pointRadius: 3,
-                        pointHoverRadius: 5,
-                        pointBackgroundColor: palette.pink,
-                        pointBorderColor: palette.bgCard,
-                        pointBorderWidth: 2
-                    }]
-                },
+                type: "bar",
+                data: {labels:activity.labels,datasets:[{
+                    label:"Reports",data:trendData,backgroundColor:"#419a75",
+                    hoverBackgroundColor:palette.safe,borderRadius:4,maxBarThickness:30
+                }]},
                 options: trendAreaOptions(palette)
             });
         }
@@ -910,7 +840,7 @@ function buildOrUpdateCommandCenterCharts() {
     } else {
         charts.ccActivity.data.labels = activity.labels;
         charts.ccActivity.data.datasets[0].data = trendData;
-        charts.ccActivity.update();
+        charts.ccActivity.update("none");
     }
 }
 
@@ -929,8 +859,8 @@ function trendAreaOptions(palette) {
         plugins: {
             legend: { display: false },
             tooltip: {
-                backgroundColor: "#21151d",
-                titleColor: palette.pink,
+                backgroundColor: "#12392f",
+                titleColor: "#bdebd5",
                 bodyColor: "#ffffff",
                 titleFont: { size: 11, weight: "700" },
                 bodyFont: { size: 12, weight: "700" },
@@ -944,8 +874,8 @@ function trendAreaOptions(palette) {
             }
         },
         scales: {
-            x: { grid: { display: false }, ticks: { font: { size: 10 } } },
-            y: { beginAtZero: true, ticks: { precision: 0, font: { size: 10 } }, grid: { color: palette.border } }
+            x: { grid: { display: false }, ticks: { maxTicksLimit: 7, maxRotation: 0, font: { size: 11 } } },
+            y: { beginAtZero: true, ticks: { precision: 0, maxTicksLimit: 5, font: { size: 11 } }, grid: { color: palette.border } }
         }
     };
 }
@@ -966,8 +896,8 @@ function volumeAreaOptions(palette) {
         plugins: {
             legend: { display: false },
             tooltip: {
-                backgroundColor: "#21151d",
-                titleColor: palette.pink,
+                backgroundColor: "#12392f",
+                titleColor: "#bdebd5",
                 bodyColor: "#ffffff",
                 titleFont: { size: 11, weight: "700" },
                 bodyFont: { size: 12, weight: "700" },
@@ -1077,8 +1007,8 @@ function activeResolvedLineOptions(palette) {
             }
         },
         scales: {
-            x: { grid: { display: false }, ticks: { font: { size: 10 } } },
-            y: { beginAtZero: true, ticks: { precision: 0, font: { size: 10 } }, grid: { color: palette.border } }
+            x: { grid: { display: false }, ticks: { maxTicksLimit: 7, maxRotation: 0, font: { size: 11 } } },
+            y: { beginAtZero: true, ticks: { precision: 0, maxTicksLimit: 5, font: { size: 11 } }, grid: { color: palette.border } }
         }
     };
 }
@@ -1093,15 +1023,12 @@ function hBarOptions(palette) {
         maintainAspectRatio: false,
         plugins: { legend: { display: false } },
         scales: {
-            x: { beginAtZero: true, ticks: { precision: 0, font: { size: 10 } }, grid: { color: palette.border } },
+            x: { beginAtZero: true, ticks: { precision: 0, maxTicksLimit: 5, font: { size: 11 } }, grid: { color: palette.border } },
             y: { grid: { display: false }, ticks: { font: { size: 10 } } }
         }
     };
 }
 
-// Grouped horizontal bar (Incidents + Violations side by side per section),
-// with a legend disabled here since the surrounding HTML already renders
-// matching-colored legend dots (same convention as Active vs. Resolved).
 function sectionRiskBarOptions(palette) {
     return {
         indexAxis: "y",
@@ -1124,23 +1051,8 @@ function sectionRiskBarOptions(palette) {
             }
         },
         scales: {
-            x: { beginAtZero: true, ticks: { precision: 0, font: { size: 10 } }, grid: { color: palette.border } },
+            x: { beginAtZero: true, ticks: { precision: 0, maxTicksLimit: 5, font: { size: 11 } }, grid: { color: palette.border } },
             y: { grid: { display: false }, ticks: { font: { size: 10 } } }
-        }
-    };
-}
-
-function baseBarOptions(palette, horizontalLabelsOnly) {
-    return {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
-        scales: {
-            x: {
-                grid: { display: false },
-                ticks: { font: { size: 10 }, autoSkip: horizontalLabelsOnly, maxRotation: horizontalLabelsOnly ? 45 : 0 }
-            },
-            y: { beginAtZero: true, ticks: { precision: 0, font: { size: 10 } }, grid: { color: palette.border } }
         }
     };
 }
@@ -1170,49 +1082,49 @@ function refreshAnalytics() {
 const filterCSS = `#analytics-view .rp-switch{flex-wrap:wrap} #analytics-view .rp-switch button{flex:auto} #analytics-view .rp-source{flex-wrap:wrap}
 #rp-paper-panel{grid-column:1/-1;min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 #rp-paper-panel[hidden],#analytics-view.rp-paper-mode>:is(.analytics-kpi-row,.analytics-chart-card,.analytics-chart-grid,#rp-charts,#rp-list,#ai-widget-fab,#ai-widget-panel){display:none!important}
-#rp-paper-panel .rp-fig{min-width:0;background:#271a25;color:#fcf8fa;border-radius:10px;border:1px solid #503348;padding:18px}
+#rp-paper-panel .rp-fig{min-width:0;background:#ffffff;color:#132f26;border-radius:10px;border:1px solid #dce7df;padding:18px}
 #rp-paper-panel .rp-wide{grid-column:1/-1}
 #rp-paper-panel h3{font-size:16px;margin:0;line-height:1.4;font-weight:650;letter-spacing:-.15px}
-#rp-paper-panel small{font-size:11px;letter-spacing:.09em;color:#ffa4cf;text-transform:uppercase;font-weight:650;display:block;margin-bottom:6px}
-#rp-paper-panel p{margin:7px 0 0;line-height:1.55;color:#ddcbd6;font-size:13px}
-#rp-paper-panel .rp-scope{padding:12px 16px;background:#35212f;border-left:3px solid #ef90c0;margin:0}
+#rp-paper-panel small{font-size:11px;letter-spacing:.09em;color:#116343;text-transform:uppercase;font-weight:650;display:block;margin-bottom:6px}
+#rp-paper-panel p{margin:7px 0 0;line-height:1.55;color:#526960;font-size:13px}
+#rp-paper-panel .rp-scope{padding:12px 16px;background:#e3f3e9;border-left:3px solid #116343;margin:0}
 #rp-paper-panel .rp-bars{display:grid;gap:11px;margin-top:17px}
 #rp-paper-panel .rp-row{display:grid;grid-template-columns:100px minmax(20px,1fr) 32px;gap:9px;align-items:center;font-size:12px}
 #rp-paper-panel .rp-row b{text-align:right;font-variant-numeric:tabular-nums}
-#rp-paper-panel .rp-row em{display:block;height:9px;border-radius:3px;background:#483441}
-#rp-paper-panel .rp-row i{display:block;height:100%;border-radius:3px;background:#ee84b7}
+#rp-paper-panel .rp-row em{display:block;height:9px;border-radius:3px;background:#eff5f0}
+#rp-paper-panel .rp-row i{display:block;height:100%;border-radius:3px;background:#268461}
 #rp-paper-panel .rp-line{overflow:auto}
 #rp-paper-panel svg{display:block;width:100%;min-width:610px;margin-top:12px}
 #rp-paper-panel .rp-row span {white-space:nowrap}
 @media(max-width:700px){#rp-paper-panel{grid-template-columns:minmax(0,1fr)}#rp-paper-panel .rp-fig{padding:13px}}
 #rp-source-label{font-size:12px;color:var(--text-secondary);margin:5px 0 0;overflow-wrap:anywhere}
-#analytics-view.rp-file #rp-source-label{color:#f4aacd}
+#analytics-view.rp-file #rp-source-label{color:#116343}
 #rp-tools,#rp-charts,#rp-list{grid-column:1/-1;min-width:0;font-size:13px;color:var(--text-primary)}
 #analytics-view .rp-source,#rp-tools .rp-range,#rp-tabs,#rp-charts{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
 #analytics-view :where(.rp-source,#rp-tools,#rp-charts) :is(button,select,input){
- font:inherit;font-size:13px;font-weight:550;line-height:1.3;min-height:37px;border:1px solid #68405a;
- background:#321d2c;color:#f4eff6;padding:8px 12px;border-radius:7px;cursor:pointer;color-scheme:dark;min-width:0
+ font:inherit;font-size:13px;font-weight:550;line-height:1.3;min-height:37px;border:1px solid #dce7df;
+ background:#fff;color:#153b2d;padding:8px 12px;border-radius:7px;cursor:pointer;color-scheme:light;min-width:0
 }
-#analytics-view :where(.rp-source,#rp-tools,#rp-charts) button:hover{background:#322a35}
+#analytics-view :where(.rp-source,#rp-tools,#rp-charts) button:hover{background:#d5efdf}
 #analytics-view :where(.rp-source,#rp-tools,#rp-charts) button:disabled{color:#817787;cursor:default}
-#analytics-view .rp-switch{display:inline-flex;align-items:center;border:1px solid #68405a;background:var(--bg-panel);border-radius:8px;padding:2px;gap:1px}
+#analytics-view .rp-switch{display:inline-flex;align-items:center;border:1px solid #dce7df;background:var(--bg-panel);border-radius:8px;padding:2px;gap:1px}
 #analytics-view .rp-switch :is(button,select){background:transparent;border:0;min-height:32px;border-radius:5px;padding:6px 11px}
-#analytics-view select option{background:#221d27}
-#analytics-view .rp-switch button[aria-pressed=true]{background:#632443;color:#ffc6e0}
+#analytics-view select option{background:#ffffff}
+#analytics-view .rp-switch button[aria-pressed=true]{background:#116343;color:#ffffff}
 #analytics-view #rp-month{width:145px;text-align:center}
-#analytics-view #rp-save{background:#ef9dc5;color:#281120;border-color:#ef9dc5;font-weight:650}
+#analytics-view #rp-save{background:#116343;color:#fff;border-color:#116343;font-weight:650}
 #analytics-view #rp-save:disabled{background:#4c4049;color:#cec4cb}
-#analytics-view #rp-guide{color:#f1a0c8;background:transparent;border-color:transparent}
+#analytics-view #rp-guide{color:#116343;background:transparent;border-color:transparent}
 #analytics-view #rp-guide{margin-left:auto}
 #rp-caption{font-size:12px;color:var(--text-secondary);margin-left:auto}
-#rp-message:not(:empty),#rp-notes{padding:12px;margin-top:10px;border-radius:8px;background:#27202a;color:#e7dce7;font-size:13px;line-height:1.6}
+#rp-message:not(:empty),#rp-notes{padding:12px;margin-top:10px;border-radius:8px;background:#fff;color:#153b2d;font-size:13px;line-height:1.6}
 #rp-notes{flex:1 1 100%;margin:0;padding:15px}
-#rp-explain{white-space:pre-line;line-height:1.9;color:#d9cfdc;margin-top:5px}
+#rp-explain{white-space:pre-line;line-height:1.9;color:#536960;margin-top:5px}
 #analytics-view #rp-tabs{gap:4px}
-#analytics-view #rp-tabs button{border:0;border-radius:5px;background:none;color:#c9becc}
-#analytics-view #rp-tabs button[aria-pressed=true]{background:#382234;color:#ffbcdc}
-#analytics-view #rp-tabs button:hover{background:#322934}
-#rp-tools.rp-drag{outline:2px dashed #ed93bc;outline-offset:8px}
+#analytics-view #rp-tabs button{border:0;border-radius:5px;background:none;color:#365346}
+#analytics-view #rp-tabs button[aria-pressed=true]{background:#116343;color:#ffffff}
+#analytics-view #rp-tabs button:hover{background:#dcece0}
+#rp-tools.rp-drag{outline:2px dashed #116343;outline-offset:8px}
 #analytics-view .analytics-chart-card-volume,#analytics-view.rp-file>.analytics-chart-card-status,#analytics-view.one-chart>.analytics-chart-card{grid-column:1/-1}
 #analytics-view.one-chart .analytics-chart-grid {grid-template-columns:1fr}
 #analytics-view.one-chart .analytics-chart-grid:not(:has(.analytics-chart-card:not(.rp-muted))){display:none}
@@ -1222,11 +1134,11 @@ const filterCSS = `#analytics-view .rp-switch{flex-wrap:wrap} #analytics-view .r
 #rp-list .rp-scroll{overflow:auto;max-height:320px}
 #rp-list table{border-spacing:0;width:100%;white-space:nowrap;font-size:13px}
 #rp-list :is(th,td){text-align:left;border-top:1px solid var(--border-color);padding:11px 14px}
-#rp-list th{position:sticky;top:0;background:#25212a}
+#rp-list th{position:sticky;top:0;background:#eaf5ed}
 #admin-account-meta,#analytics-view [hidden],#analytics-view .rp-muted {display:none!important}
 #analytics-view .analytics-intro{flex-wrap:wrap;gap:10px}
 #analytics-view #rp-pick-chart{display:none}
-#analytics-view .rp-switch button[aria-pressed=true]{background:#67294e;color:#fff}
+#analytics-view .rp-switch button[aria-pressed=true]{background:#116343;color:#fff}
 #rp-list summary{color:var(--text-primary)}
 .study-count{color:var(--text-secondary);font-size:12px}
 #cc-status-rings-legend .cc-bubble-legend-bar-fill{display:block}
@@ -1555,9 +1467,9 @@ function renderReference(panel, key) {
     const name=july?"July 2026":"August 2026";
     const daily=entry.daily;
     const x=i=>23+i*27.7, y=n=>200-n*22;
-    const ticks=daily.counts.map((n,i)=>`<text x="${x(i)}" y="222" fill="#d1bfce">${i+1}</text>
-        <circle cx="${x(i)}" cy="${y(n)}" r="3.6" fill="#ff9acb"><title>${daily.labels[i]} · ${n} reports</title></circle>
-        <text x="${x(i)}" y="${y(n)-10}" fill="#fff3fa" font-weight="650">${n}</text>`).join("");
+    const ticks=daily.counts.map((n,i)=>`<text x="${x(i)}" y="222" fill="#536960">${i+1}</text>
+        <circle cx="${x(i)}" cy="${y(n)}" r="3.6" fill="#17724f"><title>${daily.labels[i]} · ${n} reports</title></circle>
+        <text x="${x(i)}" y="${y(n)-10}" fill="#132f26" font-weight="650">${n}</text>`).join("");
     const points=daily.counts.map((n,i)=>x(i)+","+y(n)).join(" ");
     const bars=(series,title,note="")=>`<article class="rp-fig">
        <small>Figure ${series.figure} · ${name}</small><h3>${title}</h3>
@@ -1570,9 +1482,9 @@ function renderReference(panel, key) {
        <small>Figure ${daily.figure} · ${name} · ${daily.total} simulated reports</small>
        <h3>${entry.method}</h3><p>${caption}</p>
        <div class="rp-line" tabindex="0"><svg viewBox="0 0 880 243" role="img" aria-label="Daily report counts from day 1 to 31. ${daily.counts.join(", ")}" text-anchor="middle" font-size="13">
-       ${[0,2,4,6].map(n=>`<path d="M18 ${y(n)} H863" stroke="#4e3749"/>`).join("")}
-       <polyline points="${points}" fill="none" stroke="#ff8ec3" stroke-width="2.6" stroke-linejoin="round"/>${ticks}
-       <text x="440" y="242" font-size="12" fill="#d1bfce">Day of month</text></svg></div>
+       ${[0,2,4,6].map(n=>`<path d="M18 ${y(n)} H863" stroke="#dce7df"/>`).join("")}
+       <polyline points="${points}" fill="none" stroke="#369770" stroke-width="2.6" stroke-linejoin="round"/>${ticks}
+       <text x="440" y="242" font-size="12" fill="#536960">Day of month</text></svg></div>
        </article>
        <p class="rp-wide rp-scope">${entry.note}</p>
        ${bars(entry.classrooms,"Top classrooms","Five displayed classrooms · "+entry.classrooms.total+" reports")}
@@ -4553,36 +4465,39 @@ function applyGreeting() {
     if (el) el.textContent=el.textContent.split(",")[0]+", "+first;
 }
 const chartNames = [
-    ["volume","Volume","Daily report counts for the selected month."],
+    ["volume","Daily reports","Daily report counts for the selected month."],
     ["active-resolved","Status","The current status of reports grouped by when they were filed."],
     ["classroom","Classrooms","The five classrooms with the most reports. Offices and other facilities are excluded."],
     ["resolution","Resolution","How long resolved reports took to close, grouped by elapsed time."],
     ["timeofday","Time of day","When reports came in, using Philippine time."],
-    ["section-risk","Sections","The eight sections with the highest combined count of incidents and violations."],
+    ["section-risk","Sections","The eight sections with the highest incident count."],
 ];
-let focusChart="all";
+let focusChart="volume";
 function selectChart(key) {
-    if (filePreview && key==="section-risk") key="all";
-    focusChart=key;
-
     const pick=byId("rp-pick-chart");
-    pick.querySelector('[value="section-risk"]').disabled=!!filePreview;
-    pick.value=key;
     const view=byId("analytics-view");
-    view.classList.toggle("one-chart",key!=="all");
-    for(const [id] of chartNames) {
-        const el=byId("chart-"+id).closest(".analytics-chart-card");
-        el.classList.toggle("rp-muted",(key!=="all" && key!==id) || (!!filePreview && id==="section-risk"));
+    const returningFocus=document.activeElement===pick;
+    const sections=pick.querySelector('[value="section-risk"]');
+    sections.hidden=sections.disabled=!!filePreview;
+    if (filePreview && key==="section-risk") key="volume";
+    focusChart=pick.value=key;
+    byId("rp-charts").querySelector(".ai-ask-chart-btn").hidden=key!=="volume";
+    byId("rp-breakdown").hidden=key!=="volume" || !!filePreview?.paper;
+    view.classList.add("one-chart");
+    for(const [id,,guide] of chartNames) {
+        const card=byId("chart-"+id).closest(".analytics-chart-card");
+        card.classList.toggle("rp-muted",key!==id);
+        if(key!==id) continue;
+        const title=card.querySelector("h3");
+        if(pick.parentElement!==title.parentElement) title.before(pick);
+        title.hidden=true;
+        byId("rp-explain").textContent=guide;
     }
-    for(const b of byId("rp-tabs").querySelectorAll("button")) {
-        b.setAttribute("aria-pressed",String(b.dataset.chart===key));
-        b.hidden = b.dataset.chart==="section-risk" && !!filePreview;
-    }
-    byId("rp-explain").textContent=chartNames.filter(([id])=>key===id || (key==="all" && (!filePreview || id!=="section-risk"))).map(([,label,guide])=>label+" — "+guide).join("\n");
-    requestAnimationFrame(()=>{for(const [id] of chartNames) {
-        const el=byId("chart-"+id);
-        if (el.offsetWidth && window.Chart) Chart.getChart(el)?.resize();
-    }});
+    if(returningFocus) pick.focus({preventScroll:true});
+    requestAnimationFrame(()=>{
+        const canvas=byId("chart-"+key);
+        if(canvas.offsetWidth && window.Chart) Chart.getChart(canvas)?.resize();
+    });
 }
 function monthlyText(rows,heading,tests) {
     if(!rows.length) return "No reports for "+heading+" in this dataset.";
@@ -4622,6 +4537,15 @@ function drawCalendar(source) {
         picker.value=key;
         return;
     }
+    if (filePreview === bundled) {
+        const months = [...new Set(source.map(r=>asDay(r.timestamp).slice(0,7)))].sort();
+        if(months.includes(key)) {
+            picker.dataset.years="simulation";
+            picker.replaceChildren(...months.map(k=>new Option(monthName(k),k)));
+            picker.value=key;
+            return;
+        }
+    }
     const year=Number(currentMonth().slice(0,4));
     const years=new Set([year,year-1,+key.slice(0,4)]);
     for(const row of source) years.add(new Date(Number(row.timestamp)+PH).getUTCFullYear());
@@ -4639,22 +4563,125 @@ function drawCalendar(source) {
     picker.value=key;
 }
 
+// Compact overview, driven by the same filtered rows as the detailed charts.
+function renderBreakdown(container, rows, field) {
+    const counts = new Map();
+    for (const row of rows) {
+        const name = String(row[field] || "Unspecified").trim() || "Unspecified";
+        counts.set(name, (counts.get(name) || 0) + 1);
+    }
+    const ranked = [...counts].sort(([a,x],[b,y]) => y-x || a.localeCompare(b));
+    container.replaceChildren();
+    if (!ranked.length) {
+        container.textContent = "No reports this month.";
+        return;
+    }
+    for (const [label,n] of ranked.slice(0,5)) {
+        const line = document.createElement("div");
+        const name = document.createElement("span");
+        name.textContent = label;
+        const bar = document.createElement("span");
+        bar.className = "track";
+        const fill = document.createElement("i");
+        fill.style.width = (100*n/ranked[0][1])+"%";
+        bar.append(fill);
+        const count = document.createElement("b");
+        count.textContent = n;
+        line.append(name,bar,count);
+        container.append(line);
+    }
+}
+
+function renderMonthOverview(rows) {
+    const paper = !!filePreview?.paper;
+    const month = selectedRange.from.slice(0,7);
+    byId("rp-prev").disabled = paper ? !manuscript[iso(monthStart(month,-1)).slice(0,7)] : month==="2000-01";
+    byId("rp-next").disabled = paper ? !manuscript[iso(monthStart(month,1)).slice(0,7)] : month==="2099-12";
+    if(filePreview===bundled) {
+        byId("rp-prev").disabled=byId("rp-month").selectedIndex===0;
+        byId("rp-next").disabled=byId("rp-month").selectedIndex===byId("rp-month").length-1;
+    }
+    byId("rp-export").hidden = paper;
+    byId("rp-export").disabled = !rows.length;
+    byId("rp-total").textContent = rows.length+(rows.length===1?" report":" reports");
+    byId("rp-breakdown").hidden = paper || focusChart!=="volume";
+    if (!paper) {
+        renderBreakdown(byId("rp-types"),rows,"incidentType");
+        renderBreakdown(byId("rp-places"),rows,"classroom");
+    }
+}
+
+function exportDailyCounts() {
+    if (!latestRows.length || filePreview?.paper) return;
+    const counts = buildVolumeSeries(latestRows,"daily").data;
+    const month = selectedRange.from.slice(0,7);
+    const source = filePreview===bundled ? "simulation" : filePreview ? "import" : "live";
+    const lines = counts.map((n,i) => month+"-"+String(i+1).padStart(2,"0")+","+n);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([["Date (Asia/Manila),Reports",...lines].join("\r\n")],{type:"text/csv;charset=utf-8"}));
+    a.download = "RescuePriority-"+source+"-"+month+".csv";
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+}
+
+function prepareDailyBars(series) {
+    const peak=Math.max(...series.data);
+    byId("chart-volume").setAttribute("aria-label",series.labels.map((l,i)=>l+": "+series.data[i]).join(", "));
+    return series.data.map(n=>n===peak ? "#116343" : "#66b394");
+}
+
+function drawDailyChart(series, palette) {
+    const bars = byId("rp-chart-mode").value==="bar";
+    const options = volumeAreaOptions(palette);
+    options.scales.x.ticks = {
+        ...options.scales.x.ticks, minRotation:0,maxRotation:0,
+        autoSkip:false, font:{size:11}, padding:9,
+        callback(value) {
+            const day=value+1;
+            return day===1 || day%5===0 ? String(day) : "";
+        }
+    };
+    options.scales.y.grid = {color:"#e3eee7",drawTicks:false};
+    Object.assign(options.scales.y.ticks,{padding:10,maxTicksLimit:5,font:{size:11}});
+    const fills=prepareDailyBars(series);
+    options.plugins.tooltip.callbacks.label=item=>item.parsed.y+(item.parsed.y===1?" report":" reports");
+
+    options.plugins.tooltip.titleColor="#fff";
+    options.plugins.tooltip.backgroundColor="#114934";
+    charts.volume?.destroy();
+    charts.volume = new Chart(byId("chart-volume"), {
+        type: bars ? "bar" : "line",
+        data: {labels:series.labels, datasets:[{
+            label:"Reports",data:series.data,backgroundColor:bars?fills:"#47a77b18",
+            borderColor:"#116343",borderWidth:bars?0:2,hoverBackgroundColor:"#0b5639",
+            borderRadius:4,borderSkipped:"bottom", maxBarThickness:19,barPercentage:0.74,fill:!bars,
+            pointRadius:0,pointHoverRadius:4,tension:0
+        }]},options
+    });
+}
+
+
 function createToolbar() {
     const el=byId("rp-tools");
     el.innerHTML=`
-    <div class="rp-source">
+    <details id="rp-data">
+      <summary>Data <span aria-hidden="true">⌄</span></summary>
+      <div class="rp-source">
       <div class="rp-switch">
         <button type="button" id="rp-return">Live data</button>
-        <button type="button" id="rp-study">July &amp; August 2026</button>
+        <button type="button" id="rp-study">Simulation · Jul &amp; Aug 2026</button>
         <button type="button" id="rp-paper">Paper figures</button>
       </div>
       <input type="file" id="rp-file" accept=".json,application/json" hidden>
       <button type="button" id="rp-open" title="Choose or drop a JSON file">Import JSON</button>
       <button type="button" id="rp-save" hidden>Save to website</button>
-    </div>
+      <button id="rp-export" title="Export daily report counts">Export CSV</button>
+      </div>
+    </details>
     <div class="rp-range">
-      <label for="rp-month">Month</label>
+      <button id="rp-prev" aria-label="Previous month">‹</button>
       <select id="rp-month" aria-label="Month"></select>
+      <button id="rp-next" aria-label="Next month">›</button>
       <span id="rp-caption"></span>
     </div>
     <p id="rp-summary" tabindex="-1" aria-live="polite"></p>
@@ -4664,23 +4691,50 @@ function createToolbar() {
     intro.querySelector("h2").textContent="Analytics";
     intro.querySelector("p").id="rp-source-label";
     byId("btn-analytics-refresh").hidden=true;
-    intro.append(el.querySelector(".rp-source"));
+    const data=byId("rp-data");
+    const actions=document.createElement("div");
+    actions.className="rp-actions";
+    actions.append(el.querySelector(".rp-range"),data);
+    intro.append(actions);
+    data.addEventListener("click",event=>{
+        if(event.target.closest("button")) data.open=false;
+    });
+    document.addEventListener("click",event=>{if(!data.contains(event.target)) data.open=false;});
+    document.addEventListener("keydown",event=>{
+        if(event.key==="Escape" && data.open) {
+            data.open=false;
+            data.querySelector("summary").focus();
+        }
+    });
     const nav=document.createElement("div");
     nav.id="rp-charts";
-    nav.innerHTML='<select id="rp-pick-chart" aria-label="Choose chart"></select><div id="rp-tabs" role="group" aria-label="Show chart"></div><button type="button" id="rp-guide" aria-expanded="false">Chart guide</button><div id="rp-notes" hidden><strong id="rp-readout"></strong><div id="rp-explain"></div></div>';
+    nav.innerHTML='<select id="rp-pick-chart" aria-label="Choose chart"></select><button type="button" id="rp-guide" aria-expanded="false">Chart guide</button><div id="rp-notes" hidden><strong id="rp-readout"></strong><div id="rp-explain"></div></div>';
     view.querySelector(".analytics-kpi-row").after(nav);
-    for(const [id,label] of [["all","Overview"],...chartNames]){
-        const b=document.createElement("button");
-        b.type="button";b.dataset.chart=id;b.textContent=label;b.onclick=()=>selectChart(id);
-        byId("rp-tabs").append(b);
-        byId("rp-pick-chart").add(new Option("Chart · "+label,id));
-    }
+    for(const [id,label] of chartNames) byId("rp-pick-chart").add(new Option(label,id));
     byId("rp-pick-chart").onchange=e=>selectChart(e.target.value);
     for(const [id,panel] of [["rp-guide","rp-notes"]]) {
         byId(id).onclick=()=>{byId(panel).hidden=!byId(panel).hidden;byId(id).setAttribute("aria-expanded",String(!byId(panel).hidden));};
     }
 
     el.insertAdjacentHTML("afterend",'<div id="rp-paper-panel" hidden></div>');
+    const volume=view.querySelector(".analytics-chart-card-volume");
+    volume.insertAdjacentHTML("afterend",`<div id="rp-breakdown">
+        <section><h3>Incident types <small>Top 5</small></h3><div id="rp-types"></div></section>
+        <section><h3>Locations <small>Top 5</small></h3><div id="rp-places"></div></section>
+    </div>`);
+    volume.querySelector(".analytics-chart-header-actions").insertAdjacentHTML("afterbegin",
+        '<select id="rp-chart-mode" aria-label="Daily report chart style"><option value="bar">Bars</option><option value="line">Line</option></select>');
+    volume.querySelector("h3").insertAdjacentHTML("afterend",'<span id="rp-total"></span>');
+    const insight=volume.querySelector(".ai-ask-chart-btn");
+    insight.textContent="Daily insights";
+    nav.prepend(insight);
+    byId("rp-chart-mode").onchange=()=>drawDailyChart(buildVolumeSeries(latestRows,"daily"),getPalette());
+    byId("rp-export").onclick=exportDailyCounts;
+    for (const [id,step] of [["rp-prev",-1],["rp-next",1]]) {
+        byId(id).onclick=()=>chooseMonth(iso(monthStart(selectedRange.from,step)).slice(0,7));
+    }
+    byId("rp-notes").prepend(byId("rp-summary"));
+    byId("rp-charts").insertBefore(byId("ai-widget-fab"),byId("rp-notes"));
     const switchStudy=target=>{
         const month=selectedRange.from.slice(0,7);
         const previous=filePreview;
@@ -4769,7 +4823,8 @@ function renderTools(rows,source) {
     if (filePreview && byId("rp-save").hidden) byId("rp-source-label").textContent+=" · Preview only";
     const {from,to}=chartRange;
     drawCalendar(source);
-    view.querySelector(".analytics-chart-card-volume h3").textContent="Incident Volume · "+monthName(from.slice(0,7));
+    renderMonthOverview(rows);
+    view.querySelector(".analytics-chart-card-volume h3").textContent="Daily reports";
     selectChart(focusChart);
     describeSeries(rows);
     const key=from.slice(0,7);
@@ -4787,7 +4842,7 @@ function renderTools(rows,source) {
         byId("rp-summary").textContent="Each chart shows its published values. Choose July & August 2026 to recalculate from individual reports.";
         renderReference(byId("rp-paper-panel"),key);
     } else if (filePreview===bundled) {
-        byId("rp-source-label").textContent="Simulated records · "+rows.length+" of 179 reports";
+        byId("rp-source-label").textContent="Simulated reports · Philippine time";
         if(manuscript[key]) byId("rp-summary").textContent=manuscript[key].method+" · "+byId("rp-summary").textContent;
     }
     const list = byId("rp-list");
@@ -4819,7 +4874,7 @@ function setupAnalyticsTools() {
     const view = byId("analytics-view");
     const style = document.createElement("style");
     style.textContent = filterCSS;
-    document.head.append(style);
+    document.head.insertBefore(style,document.querySelector('link[href="mint.css"]'));
     const tools = document.createElement("div");
     tools.id="rp-tools";
     tools.className="rp-tools";
@@ -4827,7 +4882,7 @@ function setupAnalyticsTools() {
     createToolbar();
     view.querySelector(".analytics-chart-card-volume p").textContent = "Daily reports for this month";
     view.querySelector(".analytics-chart-card-status p").textContent = "Current status of reports filed during this period";
-    view.querySelector(".analytics-chart-card-risk p").textContent = "Reports and violations during this period";
+    view.querySelector(".analytics-chart-card-risk p").textContent = "Reports during this period";
     byId("chart-classroom-empty").textContent = "No classroom reports in this period.";
     byId("analytics-period-select")?.remove();
     byId("analytics-month-nav")?.remove();
@@ -4937,7 +4992,7 @@ export function assistantSnapshot(scope="live", month="") {
         incidentStatistics:kpis,simulated,
         peakCount:peak, peakDates:dates.slice(0,10),
         today:totals[asDay(Date.now())]||0,
-        topClassrooms:rooms.labels.map((label,i)=>({label,count:rooms.data[i]})).reverse(),
+        topClassrooms:rooms.labels.map((label,i)=>({label,count:rooms.data[i]})),
         timeOfDay:time.labels.map((label,i)=>({label,count:time.data[i]})),
         resolution:resolution.labels.map((label,i)=>({label,count:resolution.data[i]})),
         localOnly:!!fromChart,chart

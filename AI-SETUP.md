@@ -25,6 +25,6 @@ After adding or changing an environment variable, create a new Vercel deployment
 
 ## Data supplied to the assistant
 
-The browser prepares a compact, read-only snapshot containing active emergencies, incident totals, recent incidents, classroom and zone rankings, student incident rankings, incident types, violation rankings, a 30-day incident trend, resolution time, and time-of-day statistics. Test incidents are excluded.
+The browser prepares a compact, read-only snapshot containing active emergencies, incident totals, recent incidents, classroom and zone rankings, student incident rankings, incident types, a 30-day incident trend, resolution time, and time-of-day statistics. Test incidents are excluded.
 
 Student names are included only in the administrator-facing context. The model is instructed not to make diagnostic, punitive, medical, or psychological conclusions from incident counts.

@@ -145,9 +145,9 @@ function setupAlarm() {
     status.type = "button";
     status.id = "siren-status";
     status.style.cssText = "font-family:inherit; font-size:13px; font-weight:600; padding:6px 10px; margin-top:5px; border-radius:7px; border:1px solid currentColor; background:transparent";
-    document.querySelector(".topbar-greeting").append(status);
+    document.querySelector(".header-clock").before(status);
     const hint = document.querySelector("#push-notif-status + p");
-    if (hint) hint.textContent = "For push alerts on iOS 16.4 or later, use Safari → Share → Add to Home Screen and open that icon. Enable notification sounds in iPhone Settings. Continuous sirens require an open dashboard with audio enabled. Check the siren status under your name.";
+    if (hint) hint.textContent = "For push alerts on iOS 16.4 or later, use Safari → Share → Add to Home Screen and open that icon. Enable notification sounds in iPhone Settings. Continuous sirens require an open dashboard with audio enabled. Check the siren status in the header.";
 
     let context = null;
     let buffer = null;

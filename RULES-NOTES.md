@@ -13,7 +13,7 @@ get rejected once a project's been live a while — that's almost certainly
 the "being rejected" behavior this was written to fix. This file replaces
 that root-level blanket rule with one explicit block per path both apps
 actually use (`students/`, `sections/`, `classrooms/`, `incidents/`,
-`violations/`, `attendance/`, `counters/`, `admins/`, `studentLogins/`).
+`counters/`, `admins/`, `studentLogins/`).
 Anything outside those paths is unreachable (implicit deny), and each path
 only accepts writes shaped like what that app actually sends — a
 bad/partial write gets rejected by the rule instead of silently corrupting
@@ -75,7 +75,7 @@ true:
   deliberately left as open writes, same as before — they're each toggled
   by unauthenticated devices (the student app, test tooling) as part of
   normal operation, not just by the dashboard.
-- **`students/`, `sections/`, `attendance/`, `violations/` writes** now
+- **`students/`, `sections/` writes** now
   require an authenticated, allowlisted admin (reads are still public —
   the student app needs to read `students/`/`sections/` to show a name,
   LRN, and section on the report screen and to the admin's reporter

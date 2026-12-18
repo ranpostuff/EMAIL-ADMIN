@@ -81,86 +81,86 @@ export const SCHOOL_FACILITIES = [
     /* ===============================
        TOP WING (Left to Right)
     =============================== */
-    { id: "top-fr-1", name: "F.R.", adviser: "Maintenance", section: "Facility Room", zone: "Top Wing", adviserImage: "advisor1.png" },
-    { id: "top-fr-2", name: "F.R.", adviser: "Maintenance", section: "Facility Room", zone: "Top Wing", adviserImage: "advisor2.png" },
-    { id: "top-9e", name: "9-E", adviser: "", section: "Grade 9-E", zone: "Top Wing", adviserImage: "advisor3.png" },
-    { id: "top-10b", name: "10-B", adviser: "", section: "Grade 10-B", zone: "Top Wing", adviserImage: "advisor4.png" },
-    { id: "top-10c", name: "10-C", adviser: "", section: "Grade 10-C", zone: "Top Wing", adviserImage: "advisor5.png" },
-    { id: "top-10d", name: "10-D", adviser: "", section: "Grade 10-D", zone: "Top Wing", adviserImage: "advisor6.png" },
-    { id: "top-cr-1", name: "C.R.", adviser: "Maintenance", section: "Comfort Room", zone: "Top Wing", adviserImage: "advisor7.png" },
-    { id: "top-fr-3", name: "F.R.", adviser: "Maintenance", section: "Facility Room", zone: "Top Wing", adviserImage: "advisor8.png" },
-    { id: "top-8f", name: "8-F", adviser: "", section: "Grade 8-F", zone: "Top Wing", adviserImage: "advisor9.png" },
-    { id: "top-9c", name: "9-C", adviser: "", section: "Grade 9-C", zone: "Top Wing", adviserImage: "advisor10.png" },
-    { id: "top-8b", name: "8-B", adviser: "", section: "Grade 8-B", zone: "Top Wing", adviserImage: "advisor11.png" },
-    { id: "top-8d", name: "8-D", adviser: "", section: "Grade 8-D", zone: "Top Wing", adviserImage: "advisor12.png" },
-    { id: "top-lib", name: "LIB.", adviser: "Librarian", section: "Library", zone: "Top Wing", adviserImage: "advisor13.png" },
-    { id: "top-clinic", name: "CLINIC", adviser: "School Nurse", section: "Medical Clinic", zone: "Top Wing", adviserImage: "advisor14.png" },
-    { id: "top-fr-4", name: "F.R.", adviser: "Maintenance", section: "Facility Room", zone: "Top Wing", adviserImage: "advisor15.png" },
+    { id: "top-fr-1", name: "F.R.", adviser: "Maintenance", section: "Facility Room", zone: "Top Wing" },
+    { id: "top-fr-2", name: "F.R.", adviser: "Maintenance", section: "Facility Room", zone: "Top Wing" },
+    { id: "top-9e", name: "9-E", adviser: "", section: "Grade 9-E", zone: "Top Wing" },
+    { id: "top-10b", name: "10-B", adviser: "", section: "Grade 10-B", zone: "Top Wing" },
+    { id: "top-10c", name: "10-C", adviser: "", section: "Grade 10-C", zone: "Top Wing" },
+    { id: "top-10d", name: "10-D", adviser: "", section: "Grade 10-D", zone: "Top Wing" },
+    { id: "top-cr-1", name: "C.R.", adviser: "Maintenance", section: "Comfort Room", zone: "Top Wing" },
+    { id: "top-fr-3", name: "F.R.", adviser: "Maintenance", section: "Facility Room", zone: "Top Wing" },
+    { id: "top-8f", name: "8-F", adviser: "", section: "Grade 8-F", zone: "Top Wing" },
+    { id: "top-9c", name: "9-C", adviser: "", section: "Grade 9-C", zone: "Top Wing" },
+    { id: "top-8b", name: "8-B", adviser: "", section: "Grade 8-B", zone: "Top Wing" },
+    { id: "top-8d", name: "8-D", adviser: "", section: "Grade 8-D", zone: "Top Wing" },
+    { id: "top-lib", name: "LIB.", adviser: "Librarian", section: "Library", zone: "Top Wing" },
+    { id: "top-clinic", name: "CLINIC", adviser: "School Nurse", section: "Medical Clinic", zone: "Top Wing" },
+    { id: "top-fr-4", name: "F.R.", adviser: "Maintenance", section: "Facility Room", zone: "Top Wing" },
 
     /* ===============================
        LEFT WING (Top to Bottom)
     =============================== */
-    { id: "left-10e", name: "10-E", adviser: "", section: "Grade 10-E", zone: "Left Wing", adviserImage: "advisor16.png" },
-    { id: "left-9b", name: "9-B", adviser: "", section: "Grade 9-B", zone: "Left Wing", adviserImage: "advisor17.png" },
-    { id: "left-9d", name: "9-D", adviser: "", section: "Grade 9-D", zone: "Left Wing", adviserImage: "advisor18.png" },
-    { id: "left-8e", name: "8-E", adviser: "", section: "Grade 8-E", zone: "Left Wing", adviserImage: "advisor19.png" },
-    { id: "left-fr", name: "F.R.", adviser: "Maintenance", section: "Facility Room", zone: "Left Wing", adviserImage: "advisor20.png" },
-    { id: "left-canteen", name: "CANTEEN", adviser: "Canteen Manager", section: "Food Services", zone: "Left Wing", adviserImage: "advisor21.png" },
-    { id: "left-cr", name: "C.R.", adviser: "Maintenance", section: "Comfort Room", zone: "Left Wing", adviserImage: "advisor22.png" },
-    { id: "left-garnet", name: "11-GARNET", adviser: "", section: "Grade 11 Garnet", zone: "Left Wing", adviserImage: "advisor23.png" },
-    { id: "left-fedorite", name: "12-FEDORITE", adviser: "", section: "Grade 12 Fedorite", zone: "Left Wing", adviserImage: "advisor24.png" },
-    { id: "left-7a", name: "7-A", adviser: "", section: "Grade 7-A", zone: "Left Wing", adviserImage: "advisor25.png" },
-    { id: "left-euclase", name: "12-EUCLASE", adviser: "", section: "Grade 12 Euclase", zone: "Left Wing", adviserImage: "advisor26.png" },
-    { id: "left-ebony", name: "11-EBONY", adviser: "", section: "Grade 11 Ebony", zone: "Left Wing", adviserImage: "advisor27.png" },
+    { id: "left-10e", name: "10-E", adviser: "", section: "Grade 10-E", zone: "Left Wing" },
+    { id: "left-9b", name: "9-B", adviser: "", section: "Grade 9-B", zone: "Left Wing" },
+    { id: "left-9d", name: "9-D", adviser: "", section: "Grade 9-D", zone: "Left Wing" },
+    { id: "left-8e", name: "8-E", adviser: "", section: "Grade 8-E", zone: "Left Wing" },
+    { id: "left-fr", name: "F.R.", adviser: "Maintenance", section: "Facility Room", zone: "Left Wing" },
+    { id: "left-canteen", name: "CANTEEN", adviser: "Canteen Manager", section: "Food Services", zone: "Left Wing" },
+    { id: "left-cr", name: "C.R.", adviser: "Maintenance", section: "Comfort Room", zone: "Left Wing" },
+    { id: "left-garnet", name: "11-GARNET", adviser: "", section: "Grade 11 Garnet", zone: "Left Wing" },
+    { id: "left-fedorite", name: "12-FEDORITE", adviser: "", section: "Grade 12 Fedorite", zone: "Left Wing" },
+    { id: "left-7a", name: "7-A", adviser: "", section: "Grade 7-A", zone: "Left Wing" },
+    { id: "left-euclase", name: "12-EUCLASE", adviser: "", section: "Grade 12 Euclase", zone: "Left Wing" },
+    { id: "left-ebony", name: "11-EBONY", adviser: "", section: "Grade 11 Ebony", zone: "Left Wing" },
 
     /* ===============================
        RIGHT WING (Top to Bottom)
     =============================== */
-    { id: "right-8c", name: "8-C", adviser: "", section: "Grade 8-C", zone: "Right Wing", adviserImage: "advisor28.png" },
-    { id: "right-8a", name: "8-A", adviser: "", section: "Grade 8-A", zone: "Right Wing", adviserImage: "advisor29.png" },
-    { id: "right-he", name: "H.E.", adviser: "HE Teacher", section: "Home Economics", zone: "Right Wing", adviserImage: "advisor30.png" },
-    { id: "right-7f", name: "7-F", adviser: "", section: "Grade 7-F", zone: "Right Wing", adviserImage: "advisor31.png" },
-    { id: "right-7c", name: "7-C", adviser: "", section: "Grade 7-C", zone: "Right Wing", adviserImage: "advisor32.png" },
-    { id: "right-7e", name: "7-E", adviser: "", section: "Grade 7-E", zone: "Right Wing", adviserImage: "advisor33.png" },
-    { id: "right-7b", name: "7-B", adviser: "", section: "Grade 7-B", zone: "Right Wing", adviserImage: "advisor34.png" },
-    { id: "right-ssig", name: "SSIG OFFICE", adviser: "SSIG Coordinator", section: "SSIG", zone: "Right Wing", adviserImage: "advisor35.png" },
+    { id: "right-8c", name: "8-C", adviser: "", section: "Grade 8-C", zone: "Right Wing" },
+    { id: "right-8a", name: "8-A", adviser: "", section: "Grade 8-A", zone: "Right Wing" },
+    { id: "right-he", name: "H.E.", adviser: "HE Teacher", section: "Home Economics", zone: "Right Wing" },
+    { id: "right-7f", name: "7-F", adviser: "", section: "Grade 7-F", zone: "Right Wing" },
+    { id: "right-7c", name: "7-C", adviser: "", section: "Grade 7-C", zone: "Right Wing" },
+    { id: "right-7e", name: "7-E", adviser: "", section: "Grade 7-E", zone: "Right Wing" },
+    { id: "right-7b", name: "7-B", adviser: "", section: "Grade 7-B", zone: "Right Wing" },
+    { id: "right-ssig", name: "SSIG OFFICE", adviser: "SSIG Coordinator", section: "SSIG", zone: "Right Wing" },
 
     /* ===============================
        BOTTOM BLOCK (Left to Right)
     =============================== */
-    { id: "bottom-10a", name: "10-A", adviser: "", section: "Grade 10-A", zone: "Bottom Wing", adviserImage: "advisor36.png" },
-    { id: "bottom-9a", name: "9-A OFFICE", adviser: "Officer", section: "Grade 9-A", zone: "Bottom Wing", adviserImage: "advisor37.png" },
-    { id: "bottom-po", name: "P. OFFICE", adviser: "Principal", section: "Administration", zone: "Bottom Wing", adviserImage: "advisor38.png" },
-    { id: "bottom-7d", name: "7-D", adviser: "", section: "Grade 7-D", zone: "Bottom Wing", adviserImage: "advisor39.png" },
+    { id: "bottom-10a", name: "10-A", adviser: "", section: "Grade 10-A", zone: "Bottom Wing" },
+    { id: "bottom-9a", name: "9-A OFFICE", adviser: "Officer", section: "Grade 9-A", zone: "Bottom Wing" },
+    { id: "bottom-po", name: "P. OFFICE", adviser: "Principal", section: "Administration", zone: "Bottom Wing" },
+    { id: "bottom-7d", name: "7-D", adviser: "", section: "Grade 7-D", zone: "Bottom Wing" },
 
     /* ===============================
        SHS BUILDING BLOCK 1
     =============================== */
-    { id: "shs1-sapphire", name: "12-SAPPHIRE", adviser: "", section: "Grade 12 Sapphire", zone: "SHS Building 1", adviserImage: "advisor40.png" },
-    { id: "shs1-sci", name: "SCIENCE LAB", adviser: "Science Teacher", section: "Laboratory", zone: "SHS Building 1", adviserImage: "advisor41.png" },
-    { id: "shs1-amethyst", name: "12-AMETHYST", adviser: "", section: "Grade 12 Amethyst", zone: "SHS Building 1", adviserImage: "advisor42.png" },
-    { id: "shs1-amaranth", name: "11-AMARANTH", adviser: "", section: "Grade 11 Amaranth", zone: "SHS Building 1", adviserImage: "advisor43.png" },
-    { id: "shs1-complab", name: "COMP LAB", adviser: "ICT Coordinator", section: "Computer Laboratory", zone: "SHS Building 1", adviserImage: "advisor44.png" },
-    { id: "shs1-obsidian", name: "12-OBSIDIAN", adviser: "", section: "Grade 12 Obsidian", zone: "SHS Building 1", adviserImage: "advisor45.png" },
-    { id: "shs1-honeydew", name: "11-HONEYDEW", adviser: "", section: "Grade 11 Honeydew", zone: "SHS Building 1", adviserImage: "advisor46.png" },
-    { id: "shs1-epidote", name: "12-EPIDOTE", adviser: "", section: "Grade 12 Epidote", zone: "SHS Building 1", adviserImage: "advisor47.png" },
+    { id: "shs1-sapphire", name: "12-SAPPHIRE", adviser: "", section: "Grade 12 Sapphire", zone: "SHS Building 1" },
+    { id: "shs1-sci", name: "SCIENCE LAB", adviser: "Science Teacher", section: "Laboratory", zone: "SHS Building 1" },
+    { id: "shs1-amethyst", name: "12-AMETHYST", adviser: "", section: "Grade 12 Amethyst", zone: "SHS Building 1" },
+    { id: "shs1-amaranth", name: "11-AMARANTH", adviser: "", section: "Grade 11 Amaranth", zone: "SHS Building 1" },
+    { id: "shs1-complab", name: "COMP LAB", adviser: "ICT Coordinator", section: "Computer Laboratory", zone: "SHS Building 1" },
+    { id: "shs1-obsidian", name: "12-OBSIDIAN", adviser: "", section: "Grade 12 Obsidian", zone: "SHS Building 1" },
+    { id: "shs1-honeydew", name: "11-HONEYDEW", adviser: "", section: "Grade 11 Honeydew", zone: "SHS Building 1" },
+    { id: "shs1-epidote", name: "12-EPIDOTE", adviser: "", section: "Grade 12 Epidote", zone: "SHS Building 1" },
 
     /* ===============================
        SHS BUILDING BLOCK 2
     =============================== */
-    { id: "shs2-fuschia", name: "11-FUSCHIA", adviser: "", section: "Grade 11 Fuschia", zone: "SHS Building 2", adviserImage: "advisor48.png" },
-    { id: "shs2-driftwood", name: "11-DRIFTWOOD", adviser: "", section: "Grade 11 Driftwood", zone: "SHS Building 2", adviserImage: "advisor49.png" },
-    { id: "shs2-emerald", name: "12-EMERALD", adviser: "", section: "Grade 12 Emerald", zone: "SHS Building 2", adviserImage: "advisor50.png" },
-    { id: "shs2-cr1", name: "C.R.", adviser: "Maintenance", section: "Comfort Room", zone: "SHS Building 2", adviserImage: "advisor51.png" },
-    { id: "shs2-burgundy", name: "11-BURGUNDY", adviser: "", section: "Grade 11 Burgundy", zone: "SHS Building 2", adviserImage: "advisor52.png" },
-    { id: "shs2-bloodstone", name: "12-BLOODSTONE", adviser: "", section: "Grade 12 Bloodstone", zone: "SHS Building 2", adviserImage: "advisor53.png" },
-    { id: "shs2-cerulean", name: "11-CERULEAN", adviser: "", section: "Grade 11 Cerulean", zone: "SHS Building 2", adviserImage: "advisor54.png" },
-    { id: "shs2-cr2", name: "C.R.", adviser: "Maintenance", section: "Comfort Room", zone: "SHS Building 2", adviserImage: "advisor55.png" },
+    { id: "shs2-fuschia", name: "11-FUSCHIA", adviser: "", section: "Grade 11 Fuschia", zone: "SHS Building 2" },
+    { id: "shs2-driftwood", name: "11-DRIFTWOOD", adviser: "", section: "Grade 11 Driftwood", zone: "SHS Building 2" },
+    { id: "shs2-emerald", name: "12-EMERALD", adviser: "", section: "Grade 12 Emerald", zone: "SHS Building 2" },
+    { id: "shs2-cr1", name: "C.R.", adviser: "Maintenance", section: "Comfort Room", zone: "SHS Building 2" },
+    { id: "shs2-burgundy", name: "11-BURGUNDY", adviser: "", section: "Grade 11 Burgundy", zone: "SHS Building 2" },
+    { id: "shs2-bloodstone", name: "12-BLOODSTONE", adviser: "", section: "Grade 12 Bloodstone", zone: "SHS Building 2" },
+    { id: "shs2-cerulean", name: "11-CERULEAN", adviser: "", section: "Grade 11 Cerulean", zone: "SHS Building 2" },
+    { id: "shs2-cr2", name: "C.R.", adviser: "Maintenance", section: "Comfort Room", zone: "SHS Building 2" },
 
     /* ===============================
        COURTYARD (open space between the wings — see school_map.png)
     =============================== */
-    { id: "gym", name: "GYM", adviser: "PE Department", section: "Gymnasium", zone: "Courtyard", adviserImage: "advisor56.png" }
+    { id: "gym", name: "GYM", adviser: "PE Department", section: "Gymnasium", zone: "Courtyard" }
 ];
 
 /* ==========================================================================
@@ -213,9 +213,9 @@ function initializeDashboard() {
     setupNotifyHelpButton();
     setupResolveModal();
     setupNavigation();
+    setupDispatch();
     setupSidebarToggle();
     setupQuickActions();
-    setupKioskLink();
     setupIncidentViewControls();
     initCampusWatchCarousel();
     updateStatistics();
@@ -294,6 +294,14 @@ function clearBlueprintWings() {
 function createRoomCard(facility) {
     const card = document.createElement("div");
     card.className = "room-card";
+    card.tabIndex = 0;
+    card.setAttribute("role","button");
+    card.addEventListener("keydown",event => {
+        if (!card.closest(".rp-map") && ["Enter"," "].includes(event.key)) {
+            event.preventDefault();
+            card.click();
+        }
+    });
     card.dataset.id = facility.id;
 
     card.innerHTML = `
@@ -358,6 +366,7 @@ function setupClassroomsListener() {
                 updateRoomStatus(facility.id, isActive ? "THREAT" : "SAFE", isRoomWide);
             });
 
+            renderDispatch();
             updateStatistics();
             updateSystemStatusWidgets();
             updateCampusStatusCommand();
@@ -389,6 +398,7 @@ function setupIncidentsListener() {
 
             renderIncidentFolderList();
             updateIncidentsStat();
+            renderDispatch();
             renderCommandRecentIncidents();
 
             if (selectedIncidentId !== null) {
@@ -559,19 +569,6 @@ function setupNavigation() {
     });
 }
 
-/* Kiosk Display isn't an in-app view (it's meant to run full-screen on a
-   separate monitor), so it's a plain link-out rather than a switchView()
-   target — kept here rather than in kiosk.js since kiosk.js only loads on
-   kiosk.html itself. */
-function setupKioskLink() {
-    const kioskButton = document.getElementById("sidebar-open-kiosk");
-    if (!kioskButton) return;
-
-    kioskButton.addEventListener("click", () => {
-        window.open(kioskButton.dataset.externalHref, "_blank", "noopener");
-        closeMobileSidebar();
-    });
-}
 
 function setupQuickActions() {
     document.querySelectorAll(".quick-action-btn[data-view]").forEach(button => {
@@ -613,6 +610,8 @@ export function switchView(viewId) {
         item.classList.toggle("active", item.dataset.view === viewId);
     });
 
+    syncPage(viewId);
+    window.scrollTo(0, 0);
     if (viewId === "incident-log-view") {
         showIncidentListPanel();
     }
@@ -634,6 +633,8 @@ export function switchView(viewId) {
    INCIDENT LOG VIEW CONTROLS (list <-> detail)
 ========================================================================== */
 function setupIncidentViewControls() {
+    document.getElementById("log-status").onchange = renderIncidentFolderList;
+    document.getElementById("log-query").oninput = renderIncidentFolderList;
     const backButton = document.getElementById("btn-back-to-incidents");
     if (backButton) {
         backButton.addEventListener("click", showIncidentListPanel);
@@ -672,7 +673,7 @@ const incidentCardElements = new Map(); // incident key -> <div class="incident-
 const incidentCardSignatures = new Map(); // incident key -> last-rendered content signature
 
 function incidentCardSignature(incident) {
-    return `${incident.status}|${incident.classroom}|${incident.incidentNumber}|${incident.timestamp}`;
+    return `${incident.incidentType}|${incident.status}|${incident.classroom}|${incident.incidentNumber}|${incident.timestamp}`;
 }
 
 function renderIncidentFolderList() {
@@ -691,7 +692,11 @@ function renderIncidentFolderList() {
         list.innerHTML = "";
     }
 
-    const sorted = [...incidents].sort((a, b) => b.timestamp - a.timestamp);
+    const search = document.getElementById("log-query").value.trim().toLowerCase();
+    const status = document.getElementById("log-status").value;
+    const sorted = incidents.filter(row => (!status || row.status === status) &&
+        [row.incidentNumber,row.incidentType,row.classroom].some(value => String(value || "").toLowerCase().includes(search))
+    ).sort((a,b) => b.timestamp-a.timestamp);
     const seenKeys = new Set();
     let prevNode = null;
 
@@ -700,7 +705,8 @@ function renderIncidentFolderList() {
 
         let card = incidentCardElements.get(incident.key);
         if (!card) {
-            card = document.createElement("div");
+            card = document.createElement("button");
+            card.type="button";
             card.className = "incident-card";
             card.dataset.key = incident.key;
             card.addEventListener("click", () => {
@@ -715,16 +721,20 @@ function renderIncidentFolderList() {
         const signature = incidentCardSignature(incident);
         if (incidentCardSignatures.get(incident.key) !== signature) {
             const triggeredTime = formatDateTime(incident.timestamp);
-            const statusLabel = incident.status;
-            const statusClass = `status-${incident.status.toLowerCase()}`;
-            card.innerHTML = `
-                <div class="incident-card-main">
-                    <span class="incident-card-id">${incident.incidentNumber}</span>
-                    <span class="incident-card-sub">${displayFacilityName(incident.classroom)}</span>
-                    <span class="incident-card-time">${triggeredTime}</span>
-                </div>
-                <span class="status-pill ${statusClass}">${statusLabel}</span>
-            `;
+            const main = document.createElement("span");
+            main.className = "incident-card-main";
+            for (const [kind,text] of [
+                ["id",incident.incidentNumber],["type",incident.incidentType || "Emergency"],
+                ["sub",displayFacilityName(incident.classroom)],["time",triggeredTime]
+            ]) {
+                const span = reportText("span",text);
+                span.className = "incident-card-"+kind;
+                main.append(span);
+            }
+            const statusLabel = incident.status || "Unknown";
+            const badge = reportText("span",statusLabel);
+            badge.className = "status-pill status-"+statusLabel.toLowerCase();
+            card.replaceChildren(main,badge);
             incidentCardSignatures.set(incident.key, signature);
         }
 
@@ -740,6 +750,7 @@ function renderIncidentFolderList() {
         incidentCardElements.delete(key);
         incidentCardSignatures.delete(key);
     }
+    if (!sorted.length) list.innerHTML = '<div class="empty-incident-state">No matching reports.</div>';
 }
 
 /* ==========================================================================
@@ -935,18 +946,6 @@ function openRoomModal(facilityId) {
         modalBadge.style.background = isEmergency ? "var(--status-emergency-light)" : "var(--status-safe-light)";
         modalBadge.style.color = isEmergency ? "var(--status-emergency)" : "var(--status-safe)";
         modalBadge.style.border = isEmergency ? "1px solid var(--status-emergency)" : "1px solid var(--status-safe)";
-    }
-
-    const preview = document.getElementById("modal-image-container");
-    if (preview) {
-        preview.innerHTML = `
-            <div style="
-                width:100%; height:100%;
-                position: relative; overflow: hidden; background: var(--accent-pink-lightest);
-            ">
-                <img src="${facility.adviserImage}" alt="${facility.adviser || 'Adviser'}" style="width: 100%; height: 100%; object-fit: cover;" onerror="this.style.display='none'">
-            </div>
-        `;
     }
 
     refreshModalButtonsForFacility(facility.id);
@@ -1326,37 +1325,101 @@ function updateSystemStatusFullList() {
 /* ==========================================================================
    COMMAND CENTER — RECENT INCIDENTS (latest 5, newest first)
 ========================================================================== */
-function renderCommandRecentIncidents() {
-    const list = document.getElementById("command-recent-incidents");
-    if (!list) return;
+// One map component keeps its Firebase bindings and keyboard focus targets on both pages.
+function syncPage(id) {
+    const home = id === "command-center-view";
+    const dock = document.getElementById(home ? "map-dock" : "campus-map-view");
+    const map = document.querySelector(".school-map-section");
+    if (map.parentElement !== dock) dock.append(map);
+    const label = document.querySelector('.sidebar-nav-item.active')?.textContent.trim();
+    document.querySelector(".main-content").dataset.page = id;
+    document.querySelectorAll(".sidebar-nav-item").forEach(button => {
+        if (button.dataset.view === id) button.setAttribute("aria-current","page");
+        else button.removeAttribute("aria-current");
+    });
+    document.querySelectorAll(".mint-nav button").forEach(button => {
+        if (button.dataset.page === id) button.setAttribute("aria-current","page");
+        else button.removeAttribute("aria-current");
+    });
+    document.title = (label || "Command center") + " · RescuePriority";
+}
 
-    if (incidents.length === 0) {
-        list.innerHTML = `<div class="empty-incident-state">No recorded incidents yet.</div>`;
+function setupDispatch() {
+    document.querySelector(".mint-nav").addEventListener("click",event => {
+        const page = event.target.closest("button")?.dataset.page;
+        if (page === "more-view") document.getElementById("sidebar-toggle").click();
+        else if (page) switchView(page);
+    });
+    document.getElementById("mint-expand").onclick = () => switchView("campus-map-view");
+    document.getElementById("all-reports").onclick = () => switchView("incident-log-view");
+    syncPage("command-center-view");
+    const frame = document.querySelector(".blueprint-frame");
+    const board = document.getElementById("campus-blueprint");
+    const fit = () => {
+        if (!frame.clientWidth || !board.offsetHeight || board.parentElement !== frame) return;
+        const scale = frame.clientWidth / board.offsetWidth;
+        frame.style.setProperty("--scale", scale);
+        frame.style.setProperty("--board-height", Math.ceil(board.offsetHeight*scale)+"px");
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(frame);
+    observer.observe(board);
+    document.fonts.ready.then(fit);
+}
+
+function reportText(tag, text) {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    return el;
+}
+
+function renderDispatch() {
+    const panel = document.getElementById("dispatch-status");
+    const rooms = SCHOOL_FACILITIES.filter(f => classroomsState[f.id]?.emergency);
+    panel.classList.toggle("urgent", rooms.length > 0);
+    panel.replaceChildren();
+    if (!rooms.length) {
+        panel.append(reportText("small","Campus status"), reportText("h3","No active alerts"),
+            reportText("p",SCHOOL_FACILITIES.length+" locations on the campus map"));
         return;
     }
+    panel.append(reportText("small",rooms.length === 1 ? "Active alert" : rooms.length+" active locations"));
+    for (const room of rooms) {
+        const entry = classroomsState[room.id];
+        const inc = incidents.find(r => r.key === entry.activeIncidentKey);
+        const action = reportText("button","Review incident");
+        action.type = "button";
+        action.onclick = () => openRoomModal(room.id);
+        panel.append(reportText("h3",inc?.incidentType || "Emergency"),
+            reportText("p",[displayFacilityName(room.name),room.zone].filter(Boolean).join(" · ")),action);
+    }
+}
 
-    const recent = [...incidents].sort((a, b) => b.timestamp - a.timestamp).slice(0, 5);
-
-    list.innerHTML = "";
-    recent.forEach(incident => {
-        const item = document.createElement("div");
-        item.className = "cc-recent-item";
-        const statusClass = `status-${incident.status.toLowerCase()}`;
-        item.innerHTML = `
-            <div class="cc-recent-main">
-                <span class="cc-recent-id">${incident.incidentNumber}</span>
-                <span class="cc-recent-sub">${displayFacilityName(incident.classroom)}</span>
-            </div>
-            <span class="status-pill ${statusClass}">${incident.status}</span>
-        `;
-        item.addEventListener("click", () => {
-            selectedIncidentId = incident.key;
+function renderCommandRecentIncidents() {
+    const list = document.getElementById("command-recent-incidents");
+    list.replaceChildren();
+    if (!incidents.length) list.append(reportText("p","No reports yet."));
+    const recent = [...incidents].sort((a,b) => b.timestamp-a.timestamp).slice(0,5);
+    for (const incident of recent) {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "report-row";
+        const when = new Date(incident.timestamp).toLocaleString("en-PH", {
+            timeZone:"Asia/Manila",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"
+        });
+        const title = reportText("span",incident.incidentType || incident.incidentNumber || "Incident");
+        title.append(reportText("small",incident.classroom || "Unknown location"));
+        const time = reportText("time",when);
+        if (incident.status === "Active") time.prepend(reportText("strong","Active"));
+        item.append(title,time);
+        item.onclick = () => {
             switchView("incident-log-view");
+            selectedIncidentId = incident.key;
             renderIncidentDetail(incident);
             showIncidentDetailPanel();
-        });
-        list.appendChild(item);
-    });
+        };
+        list.append(item);
+    }
 }
 
 /* ==========================================================================
@@ -1401,8 +1464,7 @@ function buildFacilitySlideHTML(facility) {
 
     return `
         <div class="carousel-slide-photo">
-            <img src="${facility.adviserImage}" alt="${facility.adviser || displayName}"
-                 onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'carousel-avatar-fallback',textContent:'${initials}'}))">
+            <div class="carousel-avatar-fallback">${initials}</div>
         </div>
         <div class="carousel-slide-info">
             <span class="carousel-alert-banner">&#9888; LIVE CAMPUS ALERT</span>

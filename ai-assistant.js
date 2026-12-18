@@ -46,7 +46,7 @@ function localAnswer(q,s,chart,live) {
     if (!s) return "";
     if (chart) {
         const intro=describeSnapshot(s);
-        if (/top sections|violation/i.test(q)) return "The Sections chart compares incidents and violations by section for the selected period. Open the chart to read the individual counts.";
+        if (/top sections/i.test(q)) return "The Sections chart compares incidents by section for the selected period. Open the chart to read the individual counts.";
         if (/classroom|areas?\b/i.test(q)) return s.scope+". "+(s.topClassrooms.length?
             "Top classrooms by reports — "+s.topClassrooms.map(r=>r.label+" ("+r.count+")").join(", ")+".":"No classroom reports in this selection.");
         if (/resolution/i.test(q)) return s.scope+". Average time to resolve — "+s.incidentStatistics.avgResolutionLabel+". "+s.resolution.map(r=>r.label+" ("+r.count+")").join(", ")+".";
@@ -63,9 +63,8 @@ function localAnswer(q,s,chart,live) {
         return "Latest dashboard snapshot. "+(names.length ? "Emergency flags at "+names.join(", ")+".":"No emergency flags in the received facility data.")+" "+describeSnapshot(s);
     }
     if (/student.*(highest|most|top)|top students/i.test(q)) {
-        const violations=/violation/i.test(q);
-        const list=violations?live.violationStatistics.topStudents:live.studentIncidentStatistics.topStudents;
-        return list?.length ? "Recorded "+(violations?"violations":"incidents")+" by student — "+list.slice(0,5).map(r=>r.name+" ("+(violations?r.violationCount:r.incidentCount)+")").join(", ")+".":"No student rankings in the received records.";
+        const list=live.studentIncidentStatistics.topStudents;
+        return list?.length ? "Recorded "+"incidents"+" by student — "+list.slice(0,5).map(r=>r.name+" ("+r.incidentCount+")").join(", ")+".":"No student rankings in the received records.";
     }
     if (/incident types?|most common type/i.test(q))
         return live.incidentTypeStatistics.length ? "Live incident types — "+live.incidentTypeStatistics.map(r=>r.type+" ("+r.count+")").join(", ")+".":"No live incident types to rank.";

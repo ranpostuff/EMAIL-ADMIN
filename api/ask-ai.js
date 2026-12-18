@@ -14,7 +14,7 @@ globalThis.__rescuePriorityAICache = responseCache;
 
 const SYSTEM_PROMPT = `You are the RescuePriority Emergency Operations Assistant for MCNHS administrators.
 
-You receive a compact JSON snapshot of current RescuePriority data. Read the scope first. Never mix a filtered research simulation with live emergencies. It can include active emergencies, incident totals, recent incidents, top classrooms and zones, exact student incident rankings, incident types, violation statistics, a 30-day trend, resolution statistics, and time-of-day statistics.
+You receive a compact JSON snapshot of current RescuePriority data. Read the scope first. Never mix a filtered research simulation with live emergencies. It can include active emergencies, incident totals, recent incidents, top classrooms and zones, exact student incident rankings, incident types, a 30-day trend, resolution statistics, and time-of-day statistics.
 
 Rules:
 - Ground every factual statement in the supplied data. Never invent a student, incident, classroom, adviser, statistic, cause, or emergency condition.
@@ -64,9 +64,6 @@ function tryFastAnswer(question, context) {
 
     if (/(who|which|show|list|top).*(student).*(most|highest|top|incident)|student.*(most|highest).*incident/.test(q)) {
         return formatRanking(context?.studentIncidentStatistics?.topStudents, "incidentCount", "incidents");
-    }
-    if (/(who|which|show|list|top).*(student).*(most|highest|top|violation)|student.*(most|highest).*violation/.test(q)) {
-        return formatRanking(context?.violationStatistics?.topStudents, "violationCount", "violations");
     }
     if (/(which|what|show|top).*(classroom|area|zone).*(most|highest|top).*incident/.test(q)) {
         return formatRanking(context?.topClassroomsAndZones?.topClassrooms, "count", "incidents");

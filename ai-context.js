@@ -20,13 +20,11 @@ import { ref, onValue } from "https://www.gstatic.com/firebasejs/10.8.0/firebase
 const classroomsRootRef = ref(database, "classrooms");
 const incidentsRootRef = ref(database, "incidents");
 const studentsRootRef = ref(database, "students");
-const violationsRootRef = ref(database, "violations");
 
 // classroomsState[facilityId] = { emergency: bool, activeIncidentKey: string|null }
 let classroomsState = {};
 let incidents = [];
 let studentsState = {};
-let violationsState = {};
 
 function setupContextListeners() {
     onValue(
@@ -50,11 +48,6 @@ function setupContextListeners() {
         (error) => console.error("[ai-context] students read failed:", error.code, error.message)
     );
 
-    onValue(
-        violationsRootRef,
-        (snapshot) => { violationsState = snapshot.val() || {}; },
-        (error) => console.error("[ai-context] violations read failed:", error.code, error.message)
-    );
 }
 setupContextListeners();
 
@@ -237,40 +230,6 @@ export function getIncidentTypeStatistics(limit = 8) {
         .map(([type, count]) => ({ type, count }));
 }
 
-export function getViolationStatistics(limit = 8) {
-    const typeCounts = new Map();
-    const studentRows = [];
-    let total = 0;
-
-    Object.entries(violationsState || {}).forEach(([studentId, records]) => {
-        const list = Object.values(records || {}).filter(record => record && typeof record === "object");
-        total += list.length;
-        list.forEach(record => {
-            const type = record.type || "Unspecified";
-            typeCounts.set(type, (typeCounts.get(type) || 0) + 1);
-        });
-        if (list.length) {
-            studentRows.push({
-                studentId,
-                name: studentNameFromRecord(studentId, null),
-                violationCount: list.length,
-                latestViolationAt: Math.max(...list.map(record => Number(record.timestamp) || 0))
-            });
-        }
-    });
-
-    return {
-        total,
-        topViolationTypes: [...typeCounts.entries()]
-            .sort((a, b) => b[1] - a[1])
-            .slice(0, limit)
-            .map(([type, count]) => ({ type, count })),
-        topStudents: studentRows
-            .sort((a, b) => b.violationCount - a.violationCount || b.latestViolationAt - a.latestViolationAt)
-            .slice(0, limit)
-    };
-}
-
 export function getDailyIncidentTrend(days = 30) {
     const now = new Date();
     const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1));
@@ -345,7 +304,6 @@ export function buildAIContext() {
         topClassroomsAndZones: getTopClassrooms(5),
         studentIncidentStatistics: getStudentIncidentStatistics(10),
         incidentTypeStatistics: getIncidentTypeStatistics(8),
-        violationStatistics: getViolationStatistics(8),
         dailyIncidentTrend: getDailyIncidentTrend(30),
         resolutionStatistics: getResolutionStatistics(),
         timeOfDayStatistics: getTimeOfDayStatistics()

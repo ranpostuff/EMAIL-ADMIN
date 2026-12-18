@@ -7,7 +7,6 @@
         ".validate": "newData.isString() && newData.val().length > 0"
       }
     },
-
     "studentLogins": {
       ".read": false,
       ".write": false,
@@ -26,7 +25,6 @@
         }
       }
     },
-
     "classrooms": {
       ".read": true,
       "$facilityId": {
@@ -45,7 +43,6 @@
         }
       }
     },
-
     "incidents": {
       ".read": true,
       "$incidentKey": {
@@ -128,7 +125,6 @@
         }
       }
     },
-
     "latencyLogs": {
       ".read": true,
       "$logKey": {
@@ -157,7 +153,6 @@
         }
       }
     },
-
     "fcmTokens": {
       ".read": false,
       "$token": {
@@ -174,7 +169,6 @@
         }
       }
     },
-
     "facilityAdviserEmails": {
       ".read": false,
       ".write": false,
@@ -182,7 +176,6 @@
         ".validate": "newData.isString()"
       }
     },
-
     "counters": {
       "lastIncidentNumber": {
         ".read": true,
@@ -190,7 +183,6 @@
         ".validate": "newData.isNumber()"
       }
     },
-
     "students": {
       ".read": true,
       "$studentId": {
@@ -231,7 +223,6 @@
         }
       }
     },
-
     "sections": {
       ".read": true,
       "$sectionId": {
@@ -257,55 +248,6 @@
         }
       }
     },
-
-    "attendance": {
-      ".read": true,
-      "$logId": {
-        ".write": "auth != null && root.child('admins').child(auth.uid).exists()",
-        ".validate": "newData.hasChildren(['studentId','timestamp','direction'])",
-        "studentId": {
-          ".validate": "newData.isString() && newData.val().length > 0"
-        },
-        "facilityId": {
-          ".validate": "newData.val() == null || newData.isString()"
-        },
-        "timestamp": {
-          ".validate": "newData.isNumber()"
-        },
-        "direction": {
-          ".validate": "newData.val() == 'in' || newData.val() == 'out'"
-        },
-        "$other": {
-          ".validate": false
-        }
-      }
-    },
-
-    "violations": {
-      ".read": true,
-      "$studentId": {
-        "$violationKey": {
-          ".write": "auth != null && root.child('admins').child(auth.uid).exists()",
-          ".validate": "newData.hasChildren(['type','offenseCount','timestamp'])",
-          "type": {
-            ".validate": "newData.isString() && newData.val().length > 0"
-          },
-          "offenseCount": {
-            ".validate": "newData.isNumber() && newData.val() > 0"
-          },
-          "notes": {
-            ".validate": "newData.val() == null || newData.isString()"
-          },
-          "timestamp": {
-            ".validate": "newData.isNumber()"
-          },
-          "$other": {
-            ".validate": false
-          }
-        }
-      }
-    },
-
     "$other": {
       ".read": false,
       ".write": false

@@ -23,7 +23,6 @@
 ========================================================================== */
 
 import { database, SCHOOL_FACILITIES, isClassroomFacility, displayFacilityName } from "./script.js";
-import { violationsState } from "./violations.js";
 import {
     ref,
     push,
@@ -32,9 +31,6 @@ import {
     remove,
     onValue,
     get,
-    query,
-    orderByChild,
-    startAt
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
 
 const studentsRootRef = ref(database, "students");
@@ -48,11 +44,6 @@ const sectionsRootRef = ref(database, "sections");
    password; it never writes here itself. See this project's
    RULES-NOTES.md and the student app's README for the full login flow. */
 
-/* Read-only ref onto the attendance/ tree already owned by
-   scan-attendance.js. Just a pointer — no listener is attached until the
-   Section Detail modal (below) is actually open, so this doesn't touch or
-   duplicate scan-attendance.js's own always-on setupLiveStats() listener. */
-const attendanceRootRef = ref(database, "attendance");
 
 /* Read-only ref + own live listener onto incidents/, same reasoning as
    insights.js: importing script.js's internal `incidents` binding proved
@@ -64,27 +55,11 @@ const attendanceRootRef = ref(database, "attendance");
 const incidentsRootRef = ref(database, "incidents");
 let incidentsCache = [];
 
-/* Live in-memory caches, keyed by push id. Populated by onValue listeners
-   set up once in initStudentsModule(). Exported so scan-attendance.js can
-   reuse the same live student list instead of opening its own listener. */
 export let studentsState = {};   // studentId -> student record
 export let sectionsState = {};   // sectionId -> section record
 
 const classroomFacilities = SCHOOL_FACILITIES.filter(isClassroomFacility);
 
-/* ==========================================================================
-   SECTION STATS (incident count / violation count / student count)
-   Shared, single source of truth used by: the Sections-in-grade sort
-   ("Alphabetically" / "Highest Incidents" / "Highest Violations"), the
-   grade-folder counts, the Section Roster header, and the Analytics
-   "Top Sections" chart (insights.js imports this rather than re-deriving
-   its own numbers, so the sort order and the chart always agree).
-   Incidents count = incidents individually tied to a student in this
-   section (incident.studentId) PLUS room-wide incidents logged against
-   the classroom this section is linked to (incident.classroom matching
-   the linked facility's name) — this mirrors how the Section Detail /
-   per-student Incidents tab already defines "involved in an incident".
-========================================================================== */
 export function computeSectionStats(sectionId) {
     const section = sectionsState[sectionId];
     const facility = section ? SCHOOL_FACILITIES.find((f) => f.id === section.facilityId) : null;
@@ -101,12 +76,7 @@ export function computeSectionStats(sectionId) {
         return false;
     }).length;
 
-    const violationCount = sectionStudentIds.reduce(
-        (sum, id) => sum + (violationsState[id] || []).length,
-        0
-    );
-
-    return { studentCount: sectionStudentIds.length, incidentCount, violationCount };
+    return { studentCount: sectionStudentIds.length, incidentCount };
 }
 
 /* ==========================================================================
@@ -195,9 +165,6 @@ async function syncStudentLogin(studentId, lrn, rawPassword, previousLrn) {
 
 /* ==========================================================================
    INITIALIZATION
-   Self-initializes on load (same pattern as insights.js / weather.js) so
-   the students/sections listeners are always live — scan-attendance.js
-   imports studentsState as a live binding and depends on this having run.
 ========================================================================== */
 document.addEventListener("DOMContentLoaded", () => {
     initStudentsModule();
@@ -213,7 +180,6 @@ export function initStudentsModule() {
     setupSectionRosterView();
     setupStudentDetailModal();
     setupQrModal();
-    setupEmailLateListButton();
 
     onValue(sectionsRootRef, (snapshot) => {
         sectionsState = snapshot.val() || {};
@@ -227,6 +193,7 @@ export function initStudentsModule() {
         renderStudentsTable();
         renderSectionsBrowser();
         renderSectionRoster();
+        if (studentDetailId) renderStudentDetailModal();
     });
 
     onValue(incidentsRootRef, (snapshot) => {
@@ -234,6 +201,7 @@ export function initStudentsModule() {
         incidentsCache = Object.keys(data).map((key) => ({ key, ...data[key] }));
         renderSectionsBrowser();
         renderSectionRoster();
+        if (studentDetailId) renderStudentDetailModal();
     });
 }
 
@@ -505,7 +473,7 @@ async function handleStudentSave() {
         parentEmail: values.parentEmail || null,
         sectionId: values.sectionId,
         facilityId: section ? section.facilityId : null,  // denormalized for fast scan-time lookup
-        photoUrl: values.photoUrl || null                 // shown on Kiosk Display at scan time
+        photoUrl: values.photoUrl || null                 
     };
 
     let studentId = editingStudentId;
@@ -532,18 +500,9 @@ async function handleStudentSave() {
     closeStudentModal();
 }
 
-/* ==========================================================================
-   SECTIONS BROWSER — Grade folders -> Sections-in-grade (sortable)
-   --------------------------------------------------------------------------
-   Two-level drill-down instead of one flat table: the Sections subpanel
-   opens on a grid of grade-level "folders" (Grade 7, Grade 8, ...); opening
-   one shows just that grade's sections, sortable by name / incident count /
-   violation count. Opening a section itself hands off to the full-screen
-   Section Roster view further down this file (not a modal).
-========================================================================== */
 let sectionsBrowseLevel = "grades"; // "grades" | "sections"
 let currentGradeId = null;
-let sectionsSortMode = "alpha"; // "alpha" | "incidents" | "violations"
+let sectionsSortMode = "alpha"; // "alpha" | "incidents"
 
 function setupSectionsToolbar() {
     const addButton = document.getElementById("btn-add-section");
@@ -622,13 +581,11 @@ function renderGradeFolders() {
 
     groups.forEach((group) => {
         let incidentTotal = 0;
-        let violationTotal = 0;
         let studentTotal = 0;
 
         group.sectionIds.forEach((id) => {
             const stats = computeSectionStats(id);
             incidentTotal += stats.incidentCount;
-            violationTotal += stats.violationCount;
             studentTotal += stats.studentCount;
         });
 
@@ -642,7 +599,6 @@ function renderGradeFolders() {
             <span class="grade-folder-meta">${group.sectionIds.length} section${group.sectionIds.length === 1 ? "" : "s"} &middot; ${studentTotal} student${studentTotal === 1 ? "" : "s"}</span>
             <span class="grade-folder-stats">
                 <span class="grade-folder-stat stat-incidents">${incidentTotal} incident${incidentTotal === 1 ? "" : "s"}</span>
-                <span class="grade-folder-stat stat-violations">${violationTotal} violation${violationTotal === 1 ? "" : "s"}</span>
             </span>
         `;
         card.addEventListener("click", () => {
@@ -681,8 +637,6 @@ function renderSectionsInGrade() {
 
     if (sectionsSortMode === "incidents") {
         rows.sort((a, b) => b.stats.incidentCount - a.stats.incidentCount || a.section.name.localeCompare(b.section.name));
-    } else if (sectionsSortMode === "violations") {
-        rows.sort((a, b) => b.stats.violationCount - a.stats.violationCount || a.section.name.localeCompare(b.section.name));
     } else {
         rows.sort((a, b) => (a.section.name || "").localeCompare(b.section.name || ""));
     }
@@ -710,7 +664,6 @@ function renderSectionsInGrade() {
                 <span class="section-folder-stats">
                     <span class="section-folder-stat">${stats.studentCount} student${stats.studentCount === 1 ? "" : "s"}</span>
                     <span class="section-folder-stat stat-incidents">${stats.incidentCount} incident${stats.incidentCount === 1 ? "" : "s"}</span>
-                    <span class="section-folder-stat stat-violations">${stats.violationCount} violation${stats.violationCount === 1 ? "" : "s"}</span>
                 </span>
             </button>
             <div class="table-row-actions section-folder-actions">
@@ -855,120 +808,13 @@ async function handleSectionSave() {
     closeSectionModal();
 }
 
-/* ==========================================================================
-   SECTION ROSTER VIEW (full-screen, replaces the old floating modal)
-   --------------------------------------------------------------------------
-   Opening a section (from the Sections-in-grade list) hands off to a
-   full-screen/full-tab view — #section-roster-view, toggled the same way
-   the sidebar's .app-view panels are, not a .modal-overlay — listing every
-   student in that section as real <table> rows: Name, LRN, live check-in
-   status (green/red dot, same rule as before), Late/On-time, Violations
-   count, Incidents count, Last scan, and an Actions column whose "View"
-   button opens the per-student detail (tabs: Overview / Violations /
-   Incidents / Timeline) in a small modal — that's the one appropriate use
-   of a floating window here, since it's a drill-down on a single row, not
-   the whole roster.
-
-   Presence is derived from today's attendance/{logId} logs using the exact
-   same rule scan-attendance.js's setupLiveStats() uses for its header
-   counters: query today's logs only, keep the latest log per studentId,
-   and treat direction === "in" as present. That logic lives in a private,
-   unexported function inside scan-attendance.js, so it's re-implemented
-   here rather than duplicated via import.
-
-   The attendance listener here is scoped to the roster view only: it's
-   attached with onValue() when the view opens and detached when it closes,
-   so it never competes with or duplicates the always-on students/sections
-   listeners set up once in initStudentsModule(), or scan-attendance.js's
-   own always-on listener.
-========================================================================== */
-/* ==========================================================================
-   EMAIL TODAY'S LATE LIST
-   --------------------------------------------------------------------------
-   One-off read of today's attendance (not a live listener — this only runs
-   when the button is clicked), finds every student whose FIRST "in" scan
-   today was after the 7:15 cutoff, and opens a pre-filled email via a
-   mailto: link (no backend/email-service account needed). Swap the
-   window.location.href assignment for an EmailJS/Cloud Function send later
-   if you'd rather it go out silently without opening a mail client.
-   Placed here (rather than up near setupStudentsToolbar) because it needs
-   isLogEntryLate(), defined just below.
-========================================================================== */
-function setupEmailLateListButton() {
-    const btn = document.getElementById("btn-email-late-list");
-    if (!btn) return;
-
-    btn.addEventListener("click", async () => {
-        btn.disabled = true;
-        try {
-            const startOfToday = new Date();
-            startOfToday.setHours(0, 0, 0, 0);
-            const todayQuery = query(attendanceRootRef, orderByChild("timestamp"), startAt(startOfToday.getTime()));
-
-            const snapshot = await get(todayQuery);
-            const logs = Object.values(snapshot.val() || {});
-
-            const firstInByStudent = {};
-            logs
-                .filter((log) => log.direction === "in")
-                .sort((a, b) => a.timestamp - b.timestamp)
-                .forEach((log) => {
-                    if (!firstInByStudent[log.studentId]) firstInByStudent[log.studentId] = log;
-                });
-
-            const lateEntries = Object.values(firstInByStudent).filter((log) => isLogEntryLate(log.timestamp));
-
-            if (lateEntries.length === 0) {
-                alert("No late check-ins recorded today \u2014 nothing to email.");
-                return;
-            }
-
-            lateEntries.sort((a, b) => a.timestamp - b.timestamp);
-
-            const todayLabel = new Date().toLocaleDateString("en-PH", { year: "numeric", month: "long", day: "numeric" });
-            const lines = lateEntries.map((log) => {
-                const student = studentsState[log.studentId];
-                const section = student ? sectionsState[student.sectionId] : null;
-                const name = student ? studentFullName(student) : "Unknown student";
-                const sectionLabel = section ? `${section.gradeName || "--"} - ${section.name}` : "No section on file";
-                return `- ${name} (${sectionLabel}) \u2014 checked in ${formatLogTime(log.timestamp)}`;
-            });
-
-            const subject = `Late Students Report \u2014 ${todayLabel}`;
-            const body = `The following ${lateEntries.length} student(s) checked in after 7:15 AM on ${todayLabel}:\n\n${lines.join("\n")}\n\n\u2014 Sent from RescuePriority`;
-
-            window.location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-        } catch (error) {
-            console.error("Failed to build late list email:", error);
-            alert("Couldn't pull today's attendance. Check your connection and try again.");
-        } finally {
-            btn.disabled = false;
-        }
-    });
-}
-
 let rosterSectionId = null;
-let rosterUnsubscribe = null;
-let rosterPresentMap = {};
-let rosterLogsByStudent = {};
 let rosterSearchTerm = "";
 let rosterSortMode = "alpha-asc";
 
 let studentDetailId = null;
 let studentDetailTab = "overview";
 let studentDetailSelection = null;
-
-/* Same cutoff as kiosk.js — a student is "late" if their first "in" scan
-   today happened after 7:15 AM. Duplicated locally (rather than shared)
-   to keep this file's only dependency on scan data the attendanceRootRef
-   pointer already declared above, matching this project's convention of
-   small self-contained additive modules. */
-const LATE_CUTOFF_MINUTES = 7 * 60 + 15;
-
-function isLogEntryLate(timestamp) {
-    const d = new Date(timestamp);
-    return (d.getHours() * 60 + d.getMinutes()) > LATE_CUTOFF_MINUTES;
-}
 
 function setupSectionRosterView() {
     const backButton = document.getElementById("btn-back-to-sections");
@@ -1013,48 +859,10 @@ function openSectionRosterView(sectionId) {
         subtitle.textContent = `${section.gradeName || "--"} \u00b7 ${facility ? displayFacilityName(facility.name) : "Not linked"} \u00b7 ${section.assignedTeacherId || "Unassigned adviser"}`;
     }
 
-    // Draw rows immediately so the table isn't empty while the presence
-    // query resolves; status dots fill in (and then stay live) once it does.
     renderSectionRoster();
     if (view) view.classList.remove("hidden");
     document.body.classList.add("rp-fullscreen-open"); // locks page scroll behind the full-screen view
 
-    if (rosterUnsubscribe) {
-        rosterUnsubscribe();
-        rosterUnsubscribe = null;
-    }
-
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
-    const todayQuery = query(attendanceRootRef, orderByChild("timestamp"), startAt(startOfToday.getTime()));
-
-    rosterUnsubscribe = onValue(todayQuery, (snapshot) => {
-        const logs = snapshot.val() || {};
-
-        // Group every log today by student (oldest -> newest) so the
-        // student detail modal can show the full in/out timeline, not
-        // just the latest scan.
-        const logsByStudent = {};
-        Object.values(logs).forEach((log) => {
-            if (!logsByStudent[log.studentId]) logsByStudent[log.studentId] = [];
-            logsByStudent[log.studentId].push(log);
-        });
-        Object.values(logsByStudent).forEach((entries) => entries.sort((a, b) => a.timestamp - b.timestamp));
-
-        // Latest log per studentId today -> direction "in" means present.
-        // Mirrors scan-attendance.js's setupLiveStats() reduction exactly.
-        const presentMap = {};
-        Object.entries(logsByStudent).forEach(([studentId, entries]) => {
-            const latest = entries[entries.length - 1];
-            presentMap[studentId] = latest.direction === "in";
-        });
-
-        rosterLogsByStudent = logsByStudent;
-        rosterPresentMap = presentMap;
-        renderSectionRoster();
-
-        if (studentDetailId) renderStudentDetailModal(); // keep an open detail modal live too
-    });
 }
 
 function closeSectionRosterView() {
@@ -1062,13 +870,7 @@ function closeSectionRosterView() {
     if (view) view.classList.add("hidden");
     document.body.classList.remove("rp-fullscreen-open");
 
-    if (rosterUnsubscribe) {
-        rosterUnsubscribe(); // detach the presence listener — view is closed, no need to keep it live
-        rosterUnsubscribe = null;
-    }
     rosterSectionId = null;
-    rosterPresentMap = {};
-    rosterLogsByStudent = {};
     closeStudentDetailModal();
 }
 
@@ -1077,12 +879,9 @@ function compareSectionRosterStudents(a, b) {
     const nameB = studentFullName(b).toLowerCase();
     const incidentsA = incidentsCache.filter((i) => i.studentId === a.id).length;
     const incidentsB = incidentsCache.filter((i) => i.studentId === b.id).length;
-    const violationsA = (violationsState[a.id] || []).length;
-    const violationsB = (violationsState[b.id] || []).length;
 
     if (rosterSortMode === "alpha-desc") return nameB.localeCompare(nameA);
     if (rosterSortMode === "incidents-desc") return (incidentsB - incidentsA) || nameA.localeCompare(nameB);
-    if (rosterSortMode === "violations-desc") return (violationsB - violationsA) || nameA.localeCompare(nameB);
     return nameA.localeCompare(nameB);
 }
 
@@ -1113,11 +912,6 @@ function renderSectionRoster() {
     if (emptyState) emptyState.classList.add("hidden");
 
     rows.forEach((student) => {
-        const isPresent = !!rosterPresentMap[student.id];
-        const entries = rosterLogsByStudent[student.id] || [];
-        const firstIn = entries.find((log) => log.direction === "in");
-        const isLate = firstIn ? isLogEntryLate(firstIn.timestamp) : false;
-        const violationCount = (violationsState[student.id] || []).length;
         const studentIncidentCount = incidentsCache.filter((i) => i.studentId === student.id).length;
 
         const initials = studentInitials(student);
@@ -1129,16 +923,7 @@ function renderSectionRoster() {
         tr.innerHTML = `
             <td><div class="student-row-name">${avatarHtml}<span>${escapeHtml(studentFullName(student))}</span></div></td>
             <td><span class="pill-tag">${escapeHtml(student.lrn || "--")}</span></td>
-            <td data-hide-group="attendance">
-                <span class="roster-status-cell">
-                    <span class="status-dot ${isPresent ? "status-dot-present" : "status-dot-absent"}" title="${isPresent ? "Checked in" : "Not checked in"}"></span>
-                    ${isPresent ? "Checked in" : "Not checked in"}
-                </span>
-            </td>
-            <td data-hide-group="attendance">${firstIn ? `<span class="section-detail-late-tag ${isLate ? "is-late" : "is-ontime"}">${isLate ? "Late" : "On time"}</span>` : "--"}</td>
-            <td>${violationCount}</td>
             <td>${studentIncidentCount}</td>
-            <td data-hide-group="attendance">${entries.length ? describeLog(entries[entries.length - 1]) : "No scans today"}</td>
             <td>
                 <div class="table-row-actions">
                     <button type="button" class="icon-btn btn-primary-action btn-view-student-detail" data-id="${student.id}">View</button>
@@ -1165,13 +950,6 @@ function renderSectionRoster() {
     });
 }
 
-/* ==========================================================================
-   STUDENT DETAIL PAGE (Overview / Violations / Incidents / Timeline tabs)
-   --------------------------------------------------------------------------
-   Opened via the Section Roster's "View" button. This is intentionally a
-   full-screen workspace rather than a floating modal so long student records
-   remain readable and easy to navigate.
-========================================================================== */
 function setupStudentDetailModal() {
     const closeBtn = document.getElementById("student-detail-modal-close");
     if (closeBtn) closeBtn.addEventListener("click", closeStudentDetailModal);
@@ -1226,7 +1004,6 @@ function renderStudentDetailModal() {
 
     const avatarEl = document.getElementById("student-detail-avatar");
     const lrnChipEl = document.getElementById("student-detail-lrn-chip");
-    const statusChipEl = document.getElementById("student-detail-status-chip");
     const initials = studentFullName(student)
         .split(/\s+/)
         .filter(Boolean)
@@ -1236,27 +1013,12 @@ function renderStudentDetailModal() {
     if (avatarEl) avatarEl.textContent = initials;
     if (lrnChipEl) lrnChipEl.textContent = `LRN: ${student.lrn || "--"}`;
 
-    // Timeline data comes from the roster view's live listener (the only
-    // entry point to this modal), so it's already in sync for this student.
-    const entries = rosterSectionId === student.sectionId ? (rosterLogsByStudent[studentDetailId] || []) : [];
-    const firstIn = entries.find((log) => log.direction === "in");
-    const isLate = firstIn ? isLogEntryLate(firstIn.timestamp) : false;
-    if (statusChipEl) {
-        statusChipEl.textContent = firstIn
-            ? `Attendance: ${isLate ? "Late" : "On time"}`
-            : "Attendance: Not checked in";
-        statusChipEl.classList.toggle("is-good", Boolean(firstIn && !isLate));
-        statusChipEl.classList.toggle("is-warning", Boolean(firstIn && isLate));
-    }
-
-    const studentViolations = (violationsState[studentDetailId] || []).slice().sort((a, b) => b.timestamp - a.timestamp);
-    const violationCount = studentViolations.length;
     const studentIncidents = incidentsCache
         .filter((i) => i.studentId === studentDetailId)
         .slice()
         .sort((a, b) => b.timestamp - a.timestamp);
 
-    syncStudentDetailSelection(studentDetailTab, studentViolations, studentIncidents);
+    syncStudentDetailSelection(studentDetailTab, studentIncidents);
 
     const tabsEl = document.getElementById("student-detail-tabs");
     const panelEl = document.getElementById("student-detail-tab-panel");
@@ -1264,9 +1026,7 @@ function renderStudentDetailModal() {
     if (tabsEl) {
         tabsEl.innerHTML = `
             ${renderTabButton("overview", "Overview", null, studentDetailTab)}
-            ${renderTabButton("violations", "Violations", violationCount, studentDetailTab)}
             ${renderTabButton("incidents", "Incidents", studentIncidents.length, studentDetailTab)}
-            ${renderTabButton("timeline", "Timeline", entries.length, studentDetailTab)}
         `;
         tabsEl.querySelectorAll(".section-detail-tab").forEach((tabBtn) => {
             tabBtn.addEventListener("click", () => {
@@ -1278,7 +1038,7 @@ function renderStudentDetailModal() {
     }
 
     if (panelEl) {
-        panelEl.innerHTML = renderTabPanelContent(studentDetailTab, { student, firstIn, isLate, violationCount, studentViolations, studentIncidents, entries });
+        panelEl.innerHTML = renderTabPanelContent(studentDetailTab, { student, studentIncidents });
         panelEl.querySelectorAll("[data-record-kind][data-record-key]").forEach((btn) => {
             btn.addEventListener("click", () => {
                 studentDetailSelection = {
@@ -1302,20 +1062,7 @@ function renderTabButton(tabId, label, count, activeTab) {
 }
 
 function renderTabPanelContent(activeTab, data) {
-    const { student, firstIn, isLate, violationCount, studentViolations, studentIncidents, entries } = data;
-
-    if (activeTab === "violations") {
-        return renderStudentRecordCollection({
-            kind: "violation",
-            title: "Violation Records",
-            helper: studentViolations.length ? "Select a violation to see the full details, notes, and timestamp." : "No violations logged for this student.",
-            records: studentViolations,
-            listHtml: studentViolations.length
-                ? studentViolations.map((record) => renderViolationListButton(record, isStudentDetailRecordSelected("violation", record.key))).join("")
-                : '<p class="section-detail-history-empty">No violations logged for this student.</p>',
-            detailHtml: renderViolationDetailCard(studentViolations.find((record) => isStudentDetailRecordSelected("violation", record.key)) || null, student)
-        });
-    }
+    const { student, studentIncidents } = data;
 
     if (activeTab === "incidents") {
         return renderStudentRecordCollection({
@@ -1330,23 +1077,6 @@ function renderTabPanelContent(activeTab, data) {
         });
     }
 
-    if (activeTab === "timeline") {
-        if (!entries.length) return '<p class="section-detail-history-empty">No check-ins or check-outs logged today.</p>';
-        return `
-            <div class="student-detail-simple-list">
-                <div class="student-detail-section-heading">
-                    <div>
-                        <h3>Attendance Timeline</h3>
-                        <p>Daily scan history for this student.</p>
-                    </div>
-                </div>
-                <div class="student-detail-record-list is-static">
-                    ${entries.map(renderHistoryRow).reverse().join("")}
-                </div>
-            </div>
-        `;
-    }
-
     return `
         <div class="student-detail-overview-grid">
             <section class="student-detail-info-card">
@@ -1359,10 +1089,8 @@ function renderTabPanelContent(activeTab, data) {
                 </dl>
             </section>
             <section class="student-detail-info-card">
-                <div class="student-detail-info-card-heading">Today &amp; Record Summary</div>
+                <div class="student-detail-info-card-heading">Incident summary</div>
                 <div class="student-detail-stat-grid">
-                    <div class="student-detail-stat"><span>Check-in</span><strong>${firstIn ? formatLogTime(firstIn.timestamp) : "Not yet"}</strong><small>${firstIn ? (isLate ? "Late arrival" : "On time") : "No attendance scan"}</small></div>
-                    <div class="student-detail-stat"><span>Violations</span><strong>${violationCount}</strong><small>${violationCount === 1 ? "record" : "records"}</small></div>
                     <div class="student-detail-stat"><span>Incidents</span><strong>${studentIncidents.length}</strong><small>${studentIncidents.length === 1 ? "record" : "records"}</small></div>
                 </div>
             </section>
@@ -1391,46 +1119,6 @@ function renderStudentRecordCollection({ kind, title, helper, records, listHtml,
     `;
 }
 
-function renderViolationListButton(record, isSelected) {
-    return `
-        <button type="button" class="student-detail-record-button ${isSelected ? "is-selected" : ""}" data-record-kind="violation" data-record-key="${escapeHtml(record.key)}">
-            <span class="student-detail-record-marker is-warning"></span>
-            <span class="student-detail-record-main">
-                <span class="student-detail-record-title">${escapeHtml(record.type || "Violation")}</span>
-                <span class="student-detail-record-sub">${escapeHtml(ordinalOffense(record.offenseCount))}${record.notes ? ' · Has notes' : ''}</span>
-            </span>
-            <span class="student-detail-record-time">${formatLogTime(record.timestamp)}</span>
-        </button>
-    `;
-}
-
-function renderViolationDetailCard(record, student) {
-    if (!record) {
-        return renderStudentDetailEmptyCard("Select a violation record", "Choose a violation from the list to see the offense count, notes, and recorded date.");
-    }
-    return `
-        <div class="student-detail-record-card">
-            <div class="student-detail-record-card-head">
-                <div>
-                    <p class="student-detail-record-kicker">Violation Detail</p>
-                    <h3>${escapeHtml(record.type || "Violation")}</h3>
-                </div>
-                <span class="student-detail-record-badge is-warning">${escapeHtml(ordinalOffense(record.offenseCount))}</span>
-            </div>
-            <dl class="student-detail-record-meta-grid">
-                <div><dt>Student</dt><dd>${escapeHtml(studentFullName(student))}</dd></div>
-                <div><dt>LRN</dt><dd>${escapeHtml(student.lrn || "--")}</dd></div>
-                <div><dt>Recorded On</dt><dd>${escapeHtml(formatFullDateTime(record.timestamp))}</dd></div>
-                <div><dt>Section</dt><dd>${escapeHtml(formatStudentSectionLabel(student))}</dd></div>
-            </dl>
-            <div class="student-detail-record-note-block">
-                <div class="student-detail-record-note-label">Notes</div>
-                <p>${escapeHtml(record.notes || "No notes were added for this violation record.")}</p>
-            </div>
-        </div>
-    `;
-}
-
 function renderIncidentListButton(incident, isSelected) {
     const label = incident.roomWide
         ? `Room-wide: ${incident.incidentType || "Emergency"}`
@@ -1442,7 +1130,7 @@ function renderIncidentListButton(incident, isSelected) {
                 <span class="student-detail-record-title">${escapeHtml(label)}</span>
                 <span class="student-detail-record-sub">${escapeHtml(incident.incidentNumber || "No incident number")} · ${escapeHtml(incident.status || "--")}</span>
             </span>
-            <span class="student-detail-record-time">${formatLogTime(incident.timestamp)}</span>
+            <span class="student-detail-record-time">${formatFullDateTime(incident.timestamp)}</span>
         </button>
     `;
 }
@@ -1499,16 +1187,7 @@ function isStudentDetailRecordSelected(kind, key) {
     return studentDetailSelection && studentDetailSelection.kind === kind && studentDetailSelection.key === String(key);
 }
 
-function syncStudentDetailSelection(activeTab, studentViolations, studentIncidents) {
-    if (activeTab === "violations") {
-        const selectedExists = studentDetailSelection && studentDetailSelection.kind === "violation"
-            && studentViolations.some((record) => String(record.key) === String(studentDetailSelection.key));
-        if (!selectedExists) {
-            const first = studentViolations[0] || null;
-            studentDetailSelection = first ? { tab: activeTab, kind: "violation", key: String(first.key) } : null;
-        }
-        return;
-    }
+function syncStudentDetailSelection(activeTab, studentIncidents) {
     if (activeTab === "incidents") {
         const selectedExists = studentDetailSelection && studentDetailSelection.kind === "incident"
             && studentIncidents.some((record) => String(record.key) === String(studentDetailSelection.key));
@@ -1530,6 +1209,7 @@ function formatStudentSectionLabel(student) {
 function formatFullDateTime(timestamp) {
     if (!timestamp) return "--";
     return new Date(timestamp).toLocaleString("en-PH", {
+        timeZone: "Asia/Manila",
         month: "short",
         day: "numeric",
         year: "numeric",
@@ -1562,32 +1242,6 @@ function folderIconSvg(kind) {
         return '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.5 7a2 2 0 0 1 2-2h4.6c.6 0 1.18.25 1.59.68l1.1 1.14c.22.23.52.36.84.36h4.87a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M7.5 12h9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
     }
     return '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.5 7a2 2 0 0 1 2-2h4.6c.6 0 1.18.25 1.59.68l1.1 1.14c.22.23.52.36.84.36h4.87a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 12h5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M10.5 9.5V14.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
-}
-
-function ordinalOffense(n) {
-    if (n === 1) return "1st Offense";
-    if (n === 2) return "2nd Offense";
-    if (n === 3) return "3rd Offense";
-    return `${n}th Offense`;
-}
-
-function renderHistoryRow(log) {
-    const isOut = log.direction === "out";
-    return `
-        <div class="section-detail-history-item ${isOut ? "is-out" : "is-in"}">
-            <span class="section-detail-history-dot"></span>
-            <span class="section-detail-history-label">${isOut ? "Checked OUT" : "Checked IN"}</span>
-            <span class="section-detail-history-time">${formatLogTime(log.timestamp)}</span>
-        </div>
-    `;
-}
-
-function describeLog(log) {
-    return `${log.direction === "out" ? "Out" : "In"} · ${formatLogTime(log.timestamp)}`;
-}
-
-function formatLogTime(timestamp) {
-    return new Date(timestamp).toLocaleTimeString("en-PH", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
 /* ==========================================================================

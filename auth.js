@@ -163,7 +163,7 @@ function unlockDashboard(user) {
 
     if (gate) gate.classList.add("hidden");
     if (shell) shell.classList.remove("hidden");
-    if (emailEl) emailEl.textContent = user.email || "Signed in";
+    if (emailEl) emailEl.textContent = "Administrator";
 
     const emailLocal = (user.email || "").split("@")[0];
     const fallbackName = emailLocal
@@ -171,6 +171,6 @@ function unlockDashboard(user) {
         : "Administrator";
     const displayName = (user.displayName || fallbackName).trim();
     document.documentElement.dataset.adminName = displayName;
-    if (metaEl) metaEl.textContent = `Administrator${user.email ? ` • ${user.email}` : ""}`;
+    if (metaEl) metaEl.textContent = "Administrator";
     window.dispatchEvent(new CustomEvent("rp:admin-identity", { detail: { displayName, email: user.email || "" } }));
 }

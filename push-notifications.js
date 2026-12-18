@@ -1,4 +1,5 @@
-import { database } from "./script.js";
+import { database, firebaseApp } from "./script.js";
+import { getAuth } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 import { ref, set, remove } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
 import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
 import { getMessaging, getToken, deleteToken } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-messaging.js";
@@ -26,6 +27,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
         (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    if (ios || navigator.maxTouchPoints > 0) addScreenControl(status);
     if (ios && !navigator.standalone && !matchMedia("(display-mode: standalone)").matches) {
         toggle.disabled = true;
         status.textContent = "Open from your Home Screen to enable iPhone notifications.";
@@ -36,6 +38,8 @@ document.addEventListener("DOMContentLoaded", () => {
         status.textContent = "Status: not supported on this browser/device.";
         return;
     }
+
+    if (ios || navigator.maxTouchPoints > 0) addPhoneTest(toggle, status);
 
     // Reflect current real-world state on load, without prompting anything.
     if (Notification.permission === "denied") {
@@ -77,7 +81,7 @@ async function enablePush(toggle, status) {
             return;
         }
 
-        await navigator.serviceWorker.register("/firebase-messaging-sw.js");
+        await navigator.serviceWorker.register("/firebase-messaging-sw.js", { updateViaCache: "none" });
         const registration = await navigator.serviceWorker.ready;
         const token = await getToken(getMessagingInstance(), {
             vapidKey: VAPID_KEY,
@@ -100,7 +104,7 @@ async function enablePush(toggle, status) {
         localStorage.setItem(storageKey, token);
         if (previous && previous !== token) remove(ref(database, `fcmTokens/${previous}`)).catch(console.warn);
         toggle.checked = true;
-        status.textContent = "Status: on for this device.";
+        status.textContent = "Push is on for this device. Your phone controls the notification sound.";
     } catch (error) {
         console.error("[push-notifications] enable failed:", error);
         toggle.checked = false;
@@ -129,4 +133,110 @@ async function disablePush(toggle, status) {
     } finally {
         toggle.disabled = false;
     }
+}
+
+function addPhoneTest(toggle, status) {
+    const test = document.createElement("button");
+    test.type = "button";
+    test.className = "btn btn-resolve";
+    test.style.margin = "10px 0";
+    test.textContent = "Test phone alert";
+    const info = document.createElement("p");
+    info.className = "ft-muted";
+    info.setAttribute("role", "status");
+    info.textContent = "Sends one notification to this device. No school alert or email.";
+    status.after(test, info);
+    test.addEventListener("click", async () => {
+        if (toggle.disabled || !toggle.checked || !currentToken || Notification.permission !== "granted") {
+            info.textContent = "Enable push above and wait for confirmation first.";
+            return;
+        }
+        test.disabled = true;
+        info.textContent = "Preparing test. Stay here for a moment…";
+        try {
+            const user = getAuth(firebaseApp).currentUser;
+            if (!user) {
+                info.textContent = "Sign in again to test alerts.";
+                return;
+            }
+            const id = await user.getIdToken();
+            const request = fetch("/api/test-phone-alert", {
+                method: "POST", keepalive: true,
+                headers: {"Content-Type": "application/json", Authorization: "Bearer " + id},
+                body: JSON.stringify({token: currentToken})
+            });
+            info.textContent = "Go to your Home Screen now. Wait about 10 seconds for the test.";
+            const response = await request;
+            const result = await response.json();
+            info.textContent = response.ok && result.accepted
+                ? "Test sent. If it arrived silently, check Sounds, Silent Mode and Focus. If nothing arrived, check notification permissions and your connection."
+                : result.error || "Couldn’t send the test. Try again.";
+        } catch {
+            info.textContent = "Couldn’t confirm the test. Check your connection and try again.";
+        } finally {
+            test.disabled = false;
+        }
+    });
+}
+
+// Foreground monitoring is opt-in. Never try to keep a hidden page running.
+function addScreenControl(status) {
+    if (!navigator.wakeLock?.request) return;
+    const shell = document.querySelector(".app-shell");
+    if (!shell) return;
+    const label = document.createElement("label");
+    label.className = "settings-toggle-row";
+    label.style.marginTop = "14px";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    label.append(box, "Keep screen awake");
+    const note = document.createElement("p");
+    note.className = "ft-muted";
+    note.setAttribute("role", "status");
+    const hint = "Keep the dashboard visible for the continuous siren. Going Home pauses this setting.";
+    note.textContent = hint;
+    status.after(label, note);
+
+    let lock;
+    let pending = false;
+    const wanted = () => box.checked && !document.hidden && !shell.classList.contains("hidden");
+    async function update() {
+        if (shell.classList.contains("hidden")) box.checked = false;
+        if (!wanted()) {
+            const previous = lock;
+            lock = null;
+            previous?.release().catch(() => {});
+            note.textContent = box.checked ? "Paused while the dashboard is hidden." : hint;
+            return;
+        }
+        if (lock || pending) return;
+        pending = true;
+        try {
+            const acquired = await navigator.wakeLock.request("screen");
+            if (!wanted()) {
+                acquired.release().catch(() => {});
+                return;
+            }
+            lock = acquired;
+            note.textContent = "Screen awake while this dashboard is visible. Check that the siren is ready.";
+            acquired.addEventListener("release", () => {
+                if (lock !== acquired) return;
+                lock = null;
+                if (wanted()) {
+                    box.checked = false;
+                    note.textContent = "Your phone released the screen. Turn this on again to retry.";
+                }
+            }, {once: true});
+        } catch {
+            if (wanted()) {
+                box.checked = false;
+                note.textContent = "Can’t keep the screen awake. Check Low Power Mode.";
+            }
+        } finally {
+            pending = false;
+        }
+    }
+    box.addEventListener("change", update);
+    document.addEventListener("visibilitychange", update);
+    new MutationObserver(update).observe(shell, {attributes: true, attributeFilter: ["class"]});
 }

@@ -1,0 +1,123 @@
+/* Loaded only for the phone viewer. The existing map remains the live source. */
+.rp-map-shown #campus-map-view .school-map-section {padding:9px;min-width:0}
+.rp-map-shown #campus-map-view .section-header {order:2;border:0;padding:0;margin:10px 0 0;justify-content:flex-end}
+.rp-map-shown #campus-map-view .section-header h2 {display:none}
+.rp-map {display:flex;flex-direction:column;gap:8px;min-width:0;height:68vh;height:68dvh;container:mapframe / size;color:#fff8fb;font:500 14px/1.22 -apple-system,BlinkMacSystemFont,Arial,sans-serif;box-sizing:border-box}
+.rp-map,.rp-map * {box-sizing:border-box}
+.rp-map-open {overflow:hidden;overscroll-behavior:none}
+.rp-map.rp-expanded {position:fixed;inset:0;z-index:900;height:100vh;height:100dvh;width:100%;background:#181019;padding:max(6px,env(safe-area-inset-top)) max(9px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(9px,env(safe-area-inset-left))}
+.rp-map-turned .rp-map.rp-expanded,.rp-map-turned .modal-overlay:not(.hidden) {
+    top:50%;left:50%;bottom:auto;right:auto;position:fixed;width:100vh;width:100dvh;height:100vw;transform:translate(-50%,-50%) rotate(90deg);
+    padding:max(6px,env(safe-area-inset-right)) max(9px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left)) max(9px,env(safe-area-inset-top))
+}
+.rp-map-bar,.rp-map-footer,.rp-map-buttons,.rp-map-zoom,.rp-map button {display:flex;align-items:center;gap:6px}
+.rp-map-bar,.rp-map-footer {justify-content:space-between}
+.rp-map-bar strong {font-size:clamp(15px,5cqw,20px);letter-spacing:-.5px}
+.rp-map button {background:#342332;color:#ffe7f4;font:inherit;font-weight:650;cursor:pointer;border:1px solid #67425b;border-radius:10px;padding:6px 10px;min-height:39px;justify-content:center}
+.rp-map button[data-tool=expand] {background:#ff98c6;border-color:transparent;color:#381029}
+.rp-map button[data-tool=rotate][aria-pressed=true] {color:#ff9ec6;border-color:#ff9ec6}
+.rp-map-zoom {gap:0}
+.rp-map-zoom button {min-width:40px;border-radius:0;font-size:19px}
+.rp-map-zoom button:first-child {border-radius:10px 0 0 10px}
+.rp-map-zoom button:last-child {border-radius:0 10px 10px 0}
+.rp-map-zoom [data-tool=fit] {font-size:14px;padding-inline:4px;width:48px;color:#ffafd0;border-inline:0}
+.rp-map-zoom button:disabled {color:#ae95a7}
+.rp-map button[data-tool=alerts] {background:#601e35;color:#ffdcde;border-color:#a4455a;white-space:nowrap;max-width:48%;overflow:hidden}
+.rp-map button[data-tool=alerts]:disabled {background:transparent;border-color:transparent;color:#d3bdcd;cursor:default}
+.rp-map-scroll {overflow:auto;flex:1;min-height:0;min-width:0;overscroll-behavior:contain;border:1px solid #634558;border-radius:12px;background:#201720;scrollbar-width:thin}
+/* Fixed student picker geometry. Keep every dimension in the same
+   coordinate space, including the gaps between rooms. */
+.rp-map-scroll {display:flex;background:#1b141c}
+.rp-map-sheet {position:relative;flex:none;overflow:hidden;margin:auto}
+.rp-map #campus-blueprint {
+    display:flex;flex-direction:column;gap:8px;position:absolute;
+    top:0;left:0;width:900px;min-width:900px;height:506.05px;
+    transform-origin:0 0;transform:scale(var(--rp-scale,1));
+    padding:13.6px;border:1px solid #543b50;border-radius:10px;background:#201720;
+}
+.rp-map .wing {display:flex;gap:6.4px;margin:0;min-width:0;min-height:0;align-items:stretch}
+.rp-map .wing-top {height:62px;flex-wrap:nowrap}
+.rp-map .wing-bottom {margin-left:320px;width:50%;height:52px;flex-wrap:nowrap}
+.rp-map .blueprint-middle {display:flex;gap:9.6px;height:346.86px}
+.rp-map .wing-left,.rp-map .wing-right {width:170px;flex:none;flex-direction:column}
+.rp-map .room-card {
+    flex:1;min-width:0;min-height:0;display:flex;align-items:center;justify-content:center;
+    padding:0;background:#362a38;border:1px solid #665163;border-radius:6px;color:white;
+    font:700 14px/1.06 Arial,sans-serif;letter-spacing:0;text-align:center;touch-action:manipulation;
+}
+.rp-map .room-card:focus-visible {outline:2px solid #ff9ccc;outline-offset:-2px}
+.rp-map .room-card .room-number,.rp-map .room-status-badge {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.rp-map .rp-map-code {white-space:normal;max-width:100%;overflow-wrap:normal}
+.rp-map .wing-top .rp-map-code {font-size:13px}
+.rp-map .courtyard-area {
+    flex:1;display:flex;flex-direction:column;position:relative;align-items:flex-start;justify-content:center;
+    padding:38.4px 9.6px 9.6px 17.6px;gap:8px;min-width:0;
+    background:radial-gradient(#604b5e8a 1px, transparent 1.1px) 0 0/12px 12px,#221722;border:1px solid #55364d;border-radius:8px
+}
+.rp-map .shs-cluster {display:flex;flex-direction:column;gap:6.4px;background:#30202e;width:48%;padding:6.4px;border:1px solid #80536d;border-radius:8px}
+.rp-map .shs-tier-label {color:#ffbada;line-height:14px;height:14px;letter-spacing:.6px;font-size:13px;padding-left:2.4px}
+.rp-map .shs-tier {display:flex;gap:6.4px;height:48px}
+.rp-map .shs-tier .room-card {background:#492f44;border-color:#805779;font-size:12px}
+.rp-map .courtyard-gym-slot {position:absolute;top:50%;right:16px;transform:translateY(-50%);width:108px;height:168px;margin:0}
+.rp-map .room-card-gym {width:100%;height:100%;background:#402e50;border-color:#826199;color:#ebd6ff;font-size:17px;letter-spacing:2px}
+.rp-map .room-card.emergency-active {color:white;background:#d92346!important;border-color:#ffb2c2!important;animation:none!important;box-shadow:0 0 8px #ff4e7859}
+.rp-map .room-card.emergency-wide {background:#991226!important}
+.rp-map .room-card.emergency-active::after {content:"";position:absolute;right:3px;top:3px;width:6px;height:6px;border-radius:100%;background:white}
+@container mapframe (width < 350px) {
+    .rp-map .rp-map-buttons button {font-size:12px;gap:4px;padding:5px 7px}
+    .rp-map .rp-map-buttons svg {width:15px}
+    .rp-map .rp-map-bar strong {font-size:14px}
+}
+@container mapframe (width < 285px) {
+    .rp-map .rp-map-bar {flex-wrap:wrap}
+    .rp-map button[data-tool=alerts] {font-size:12px;padding:4px}
+}
+@container mapframe (aspect-ratio > 1.6) and (width > 580px) {
+    .rp-map .rp-map-bar {padding-left:0}
+    .rp-map .rp-map-footer {position:absolute;top:0;left:50%;transform:translateX(-50%);gap:12px}
+    .rp-map .rp-map-footer button {font-size:13px;min-height:39px}
+    .rp-map .rp-map-footer .rp-map-zoom button {font-size:16px}
+    .rp-map .rp-map-bar strong {font-size:17px}
+}
+.rp-map-open .emergency-alert-banner,.rp-map-open #emergency-toast-stack {display:none}
+.rp-map-open .emergency-alert-frame {box-shadow:inset 0 0 0 3px #e3415c;animation:none}
+.rp-map-open .rp-map #silence-all {position:static;transform:none;max-width:100%;margin:auto;min-height:34px;padding:6px 10px;font-size:13px;border:1px solid #ea6e85;width:100%}
+.rp-map-shown #room-modal {backdrop-filter:none;background:rgba(0,0,0,.25);align-items:flex-end}
+.rp-map-shown #room-modal .modal-card {margin:0 auto;width:100%;max-width:560px;max-height:56%;padding:15px;gap:12px;overscroll-behavior:contain}
+.rp-map-shown #room-modal .modal-card>* {flex-shrink:0}
+.rp-map-shown #room-modal .modal-header {margin-right:34px}
+.rp-map-shown #room-modal .modal-actions {order:-1;gap:7px}
+.rp-map-shown #room-modal .modal-header {order:-2}
+.rp-map-shown #room-modal .btn {min-height:40px;font-size:12px;padding:6px}
+.rp-map-shown #room-modal .preview-box {order:2}
+.rp-map-shown #room-modal:not(.hidden) {z-index:1000000}
+.rp-map-shown #reporter-modal:not(.hidden),.rp-map-shown #resolve-modal:not(.hidden) {z-index:1000001}
+.rp-map-open .modal-overlay .modal-card {max-height:95%}
+/* Use the safe edge of the viewer when combining the two toolbars. */
+@container mapframe (aspect-ratio > 1.6) and (width > 580px) {
+    .rp-expanded .rp-map-footer {top:max(6px,env(safe-area-inset-top));left:46%}
+    .rp-map-turned .rp-expanded .rp-map-footer {top:max(6px,env(safe-area-inset-right))}
+    .rp-map:not(.rp-expanded) .rp-map-footer {position:static;transform:none}
+}
+.rp-map-shown #room-modal .btn-ack {color:#ffd37b}
+.rp-map-shown #room-modal .btn-notify-help {color:#a0f5d2}
+.rp-map-shown #room-modal .modal-card {padding-bottom:max(14px,env(safe-area-inset-bottom))}
+.rp-map-shown #room-modal .modal-card .modal-details-grid {display:grid;grid-template-columns:1fr;gap:5px}
+.rp-map-shown #room-modal .modal-actions {margin-top:0}
+
+.rp-map-zoom [data-tool=actual] {font-size:13px;min-width:38px;padding:4px;border-right:0}
+.rp-map-zoom [aria-pressed=true] {background:#5a324b;color:#ffd8ec}
+.rp-map .rp-map-footer [data-tool=alerts] {min-width:0;font-size:13px;padding:4px 7px}
+@container mapframe (width < 330px) {
+ .rp-map .rp-map-zoom button {min-width:32px;width:33px;padding-inline:1px}
+ .rp-map .rp-map-footer [data-tool=alerts] {font-size:12px}
+}
+.rp-map .wing-bottom {align-items:center}
+.rp-map .wing-bottom .room-card {height:23.05px}
+.rp-map:not(.rp-expanded) {height:clamp(270px,52vw,440px)}
+.rp-map .rp-map-scroll {position:relative}
+.rp-map .rp-map-footer button[aria-pressed=true] {color:#ffd3ea;background:#683854}
+.rp-map .rp-map-guide {display:none}
+@container mapframe (orientation:portrait) and (min-height:605px) {
+    .rp-map .rp-map-guide {display:block;font-size:12px;color:#d1becb;text-align:center;line-height:1.5}
+}

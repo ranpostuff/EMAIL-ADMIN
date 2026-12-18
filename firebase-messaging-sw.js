@@ -5,13 +5,16 @@ self.addEventListener("activate", event => event.waitUntil(self.clients.claim())
 self.addEventListener("push", event => {
     let data;
     try { data = event.data.json().data; } catch {}
+    const soundCheck = data?.kind === "device-sound-check";
     const key = data?.incidentKey;
     event.waitUntil(self.registration.showNotification(
-        data?.test === "true" ? "[TEST] RescuePriority" : "RescuePriority Alert", {
-            body: "Open the dashboard to review the incident.",
+        soundCheck ? "RescuePriority · Sound test" :
+            data?.test === "true" ? "[TEST] RescuePriority" : "RescuePriority Alert", {
+            body: soundCheck ? "Test only. No incident was reported." :
+                "Open the dashboard to review the incident.",
             icon: "/favicon-192.png",
             tag: key ? "incident-" + key : undefined,
-            requireInteraction: true,
+            requireInteraction: !soundCheck,
             silent: false,
             vibrate: [500, 200, 500, 200, 500]
         }
